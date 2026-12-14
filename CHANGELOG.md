@@ -5,6 +5,56 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.1.4] — 2026-12-14
+
+Registry sync (Passes 22–23): mirror upstream **L51–L63** (102 → 115 entries,
+113 PROVEN / 1 DESIGNED / 1 SUPERSEDED, no duplicate ids). No tool contracts
+changed; no tool graduations this sync.
+
+### Registry sync (Pass 22)
+- **L51 (PROVEN):** dismissing the modal "GPU Crashed or D3D Device Removed"
+  dialog (#32770) — rect-fraction clicks fail on this multi-display/DPI
+  layout; post BM_CLICK (0x00F5) directly to the OK button's HWND.
+- **L52 (PROVEN):** setting a UUserDefinedEnum value on an instance — read a
+  live instance's value, take `type(value)`, set with the generated class's
+  attribute (int/str sets are refused).
+- **L53 (PROVEN):** a level's WorldSettings is reachable via
+  `unreal.load_object` on the PersistentLevel path — it never appears in
+  actor descs; the GameMode override route for migrated levels.
+- **L54 (PROVEN):** the RebuildNavigation console command creates the
+  RecastNavMesh for a from-scratch battle cell; save, then PIE-verify.
+- **L55 (PROVEN):** WP pin-by-bounds / pin-by-center-distance on
+  ActorDesc.bounds (name filters are useless on template-heavy levels).
+- **L56 (PROVEN):** BSP blockout ignores material overrides — cover it with
+  a NoCollision slab in a real material 2 cm over the top.
+- **L57 (PROVEN):** editing SCS template components via the SubobjectData
+  subsystem (CDO component sweeps can't see them); the faction-label fix.
+- **L58 (PROVEN, verdict):** City Sample's VT material family renders a
+  checkerboard fallback without its VT feed in this project — film ground
+  with non-VT materials (MI_Slums_Concrete_Tiles).
+- **L59 (PROVEN):** dressing a bare vista by duplicating an in-level actor
+  cluster; pick the cluster by shape (stack → tower, row → street wall).
+
+### Registry sync (Pass 23)
+- **L60 (PROVEN):** interface-event graphs are DSL-write-locked in the
+  owning Blueprint (entry-create-failed on Write and Edit; the nested graph
+  has no scope) — override the event in a CHILD class instead and repoint
+  the spawner (BP_AI_TW + the BP_Spawner class-literal edit).
+- **L61 (PROVEN):** DSL dialect facts — Edit takes
+  `{oldString, newString, bReplaceAll}` items; Write is upsert-per-entry;
+  the Cascade spawn node is `CascadeFunctionLibrary.SpawnEmitterAtLocation`;
+  the writer canonicalizes (default pins dropped, unused outputs trimmed) —
+  verify against the read-back, not the sent text.
+- **L62 (PROVEN):** ground-hugging placements in migrated City Sample
+  content must trace the Visibility CHANNEL — a WorldStatic object trace
+  hits the z=0 base plate under streets whose walkable collision ground
+  (z=68) is not WorldStatic-typed; pools placed by it spawn buried.
+- **L63 (PROVEN):** the kit's death path already ragdolled; the broken reads
+  were the 5 s corpse lifetime, zero fall momentum, and zero hit FX. The
+  TreeWorld death stack (in the child-class TakeDamage override): blood
+  puff per hit (real pack Cascade asset), pelvis topple impulse, blood
+  pool on a channel trace (45 s life), corpse lifetime 25 s.
+
 ## [0.1.3] — 2026-12-14
 
 Registry sync (Passes 20–21): mirror upstream **L47–L50** (98 → 102 entries,
