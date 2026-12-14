@@ -1,0 +1,559 @@
+# TOOLS REGISTRY — every reusable tool, helper, and trick from the TreeWorld Unreal project
+
+*Created 2026-12-13 (Pass 10), by Rene's order (2026-12-13 14:01 PT): everything we build for Unreal work — the tools and the little tricks — is being released open source, as an MCP-style toolset other people can use to build games with an AI agent. Xod consumes it later. This file is the release manifest: the single tracker of every reusable thing this project produces.*
+
+**How to read an entry.** Each entry is written for a stranger: someone with their own Unreal project, their own machine, and an AI agent driving it the way we drive TreeWorld. Fields:
+
+- **Type** — TreeBridge verb (C++ plugin) / Python helper / MCP tool route / technique-recipe / editor workflow / known limit.
+- **Problem it kills** — the concrete wall or failure, with the pass and date it was learned. Every entry exists because something real broke first.
+- **Invoke** — exactly how it's called today.
+- **Proof** — the capture, read-back, or measurement that shows it works (paths are in this repo's `proof/` tree or the project ledger, `WORLD-LEDGER.md`).
+- **Status** — PROVEN (used and verified) / SPIKE (built, partially proven) / DESIGNED (specified, not built).
+- **Release notes** — what must be cleaned or generalized before strangers use it: hardcoded paths, project-specific names, machine-specific setup.
+
+**How to add an entry.** In the same work stage that invents a trick — not later. If it isn't in this registry, it doesn't ship.
+
+**Companion files:** `BRIDGE-PLUGIN-SPEC.md` (the TreeBridge plugin spec + spike record), `TOOLING.md` (the production-workflow roadmap), `WORLD-LEDGER.md` (the full session-by-session evidence), `GAME-DESIGN.md` (the game itself).
+
+---
+
+## A. TreeBridge — the C++ editor plugin
+
+TreeBridge exists because of one measured fact: **Unreal's Python API cannot author Blueprint graphs, and several editor operations are silent dead-ends or hard crashes from Python** (the wall catalog is BRIDGE-PLUGIN-SPEC.md §a). TreeBridge is a small C++ editor module whose verbs do those operations properly — and every verb **asserts and reads back**: a verb that cannot verify its work returns an error, never a silent success. That contract is the product.
+
+### A1. TreeBridge `SafeAddVariable` verb
+- **Type:** TreeBridge verb (C++, exposed to Python/MCP).
+- **Problem it kills:** adding a Blueprint member variable with PinCategory `"real"` from Python (`import_text` route) **hard-crashes the editor** — three crashes, same PythonScriptPlugin signature (Pass 8, 2026-12-13 09:53 + 10:09 PT; isolated Pass 8B, 10:42:51 PT — the first `"real"` var in a micro-step sequence; int/bool vars are safe). Float variables were simply impossible from Python.
+- **Invoke:** from Python via MCP, on the loaded plugin: add a variable of type int / float / bool to a Blueprint; the verb calls `FBlueprintEditorUtils::AddMemberVariable`, compiles, and reads the property class back from the compiled class.
+- **Proof:** Pass 9 spike (2026-12-13 13:31 PT) on scratch BP `/Game/TreeBridgeTests/BP_SpikeTest`: SpikeInt → `IntProperty` verified; **SpikeFloat → `FloatProperty` verified — the exact operation that crashed the editor via Python**; SpikeBool → `BoolProperty` verified; BP status UpToDate; editor healthy after. Full record: BRIDGE-PLUGIN-SPEC.md §Spike record.
+- **Status:** PROVEN.
+- **Release notes:** the verb carries a hard-won guard that must ship with it: in UE 5.9 a `PC_Real` pin needs subcategory **`PC_Float`** (or `PC_Double`). `PSC_Float` does not exist in 5.9, and `PC_Real` + `NAME_None` subcategory **checkf-crashes the Kismet compiler** (`KismetCompilerMisc.cpp:1432`) instead of erroring — found by reading the installed engine source after spike v1 crashed the editor once (2026-12-13 13:04 PT). The shipped verb refuses malformed `PC_Real` pins with a clean error before compiling. Plugin source currently lives in the TreeWorld project (`Plugins/TreeBridge`); for release it moves to the standalone repo layout in BRIDGE-PLUGIN-SPEC.md §d.
+
+### A2. TreeBridge `AddComponent` verb
+- **Type:** TreeBridge verb (C++).
+- **Problem it kills:** components added to a Blueprint from Python (SubobjectData route) **do not construct** in spawned/PIE instances when the BP's SCS tree is damaged — the original TreeWorld hero BP carried SpringArm/Camera templates that compiled fine and never constructed (Pass 7 stage 2, three routes measured dead; Pass 8 worked around it by duplicating a healthy BP — see B5).
+- **Invoke:** `AddComponentToBlueprint(BP, ComponentClassPath, Name, ParentName) -> (ok, report)` — SCS add via C++ (USimpleConstructionScript CreateNode + AddNode/AddChildNode), duplicate-name guard, compile, node read-back, then an in-C++ editor-world spawn test whose component census must contain the new component. From Python: `unreal.TreeBridgeLibrary.add_component_to_blueprint(bp, '/Script/Engine.StaticMeshComponent', 'Name', '')` ('' parent = SCS root).
+- **Proof:** Pass 11 (2026-12-13): built via A4 route (RunUAT BuildPlugin, 1m49s, BUILD SUCCESSFUL), DLL installed, editor restarted. On scratch BP `/Game/TreeBridgeTests/BP_SpikeTest2`: root StaticMeshComponent `TB_TestMesh` → ok=true, constructs_in_spawn=true; SceneComponent `TB_Parent` → true/true; child StaticMeshComponent `TB_ChildMesh` under TB_Parent → true/true; bp_status=3 (UpToDate); BP saved. Independent Python spawn census confirmed all three components construct. One wart: the duplicate-name guard path returns None to Python instead of the (false, report) tuple — the guard itself held (no duplicate node created; census shows one TB_TestMesh), but the error-report contract on that path needs a look before release.
+- **Status:** PROVEN (Pass 11).
+- **Release notes:** the construct-verify spawn test is the essential part — an add that "succeeds" but doesn't construct is the exact silent-success failure this plugin exists to kill.
+
+### A3. TreeBridge verb set — the remaining v1 verbs (3–15)
+- **Type:** TreeBridge verbs (C++), specified in BRIDGE-PLUGIN-SPEC.md §b.
+- **Problem it kills:** the rest of the measured wall catalog, one verb per wall: `SetVariableDefault` (member vars aren't instance-editable — B7), `SetObjectProperty` (DSL object-ref literals resolve to null — K5), `GetBlueprintSummary` (DSL Read chokes on damaged BPs — K4), `CompileBlueprintAndReport`, `SpawnGrounded` (D1 productized), `PinCellsForArea` (B3/B4 productized), `LineTrace` (plain data struct out, no export-text parsing — D1), `SpawnPhysicsProp` (D4 productized), `SaveAndVerify` (unsaved edits don't cross into PIE — K5), `CaptureAt`, `CensusActors`, `AssertActor`, `SetHeroSkin` (the CDO skin route, Pass 7 stage 3).
+- **Invoke:** one MCP toolset, `TreeBridge.TreeBridgeToolset`, one tool per verb, flat JSON arguments, every result a JSON object whose first field is `ok` and which carries the read-back values used for the assert. Errors return `{ok:false, error, context}`.
+- **Proof:** each verb's underlying route is proven by hand in the passes cited (this registry is the index); the verbs themselves are unbuilt except A1.
+- **Status:** DESIGNED.
+- **Release notes:** build order follows pain, not list order: AddComponent (A2) next, then SetObjectProperty and SetVariableDefault (both bite every character/NPC build).
+
+### A4. TreeBridge build route (RunUAT BuildPlugin)
+- **Type:** editor workflow.
+- **Problem it kills:** "can this machine even compile a C++ plugin against UE 5.9?" — an open question for a full day (a VS2026-vs-5.9 compatibility worry) that gated the whole TreeBridge idea.
+- **Invoke:** `RunUAT BuildPlugin` over SSH (session-0, non-interactive), plugin folder in → packaged plugin out; copy `Binaries` into the project's `Plugins/TreeBridge`, enable in the `.uproject`, restart the editor once to load the DLL.
+- **Proof:** two clean builds Pass 9 (1m33s, then 2m9s after the source fix). **Toolchain verdict: UBT picks the installed Visual Studio 2022 BuildTools (14.44) by default and it works** — VS2026 was never used, no installer changes, no purchases.
+- **Status:** PROVEN.
+- **Release notes:** before reinstalling a rebuilt DLL, kill any lingering `CrashReportClientEditor` process — it can hold the old DLL open and wedge file copies in a retry loop (Pass 9). The build route itself is stock Epic tooling; the release repo just documents it.
+
+---
+
+## B. Python helper library + MCP routes
+
+The agent drives the editor two ways: a raw MCP client (HTTP, loopback) for toolset calls, and Python executed inside the editor (`execute_python`) for everything else. The helpers below are the seed of the verified helper library (TOOLING.md item 1): every helper reads back and asserts, because the dominant agent failure mode in this stack is **silent success**.
+
+### B1. Verified helper library seed — `p9_lib.py` (`call` / `run_py` / `capture`)
+- **Type:** Python helper.
+- **Problem it kills:** every lane re-deriving the same MCP plumbing (session init, toolset call shape, Python-result parsing, viewport capture to file) — and worse, trusting calls that returned nothing. `run_py` parses the editor Python result as JSON and surfaces raw text on failure instead of swallowing it; `capture` writes the editor image to disk and returns the byte count, so a "capture" that produced no file is an error, not a shrug.
+- **Invoke:** `import p9_lib` (it wraps `mcp.py`, B2). `p9_lib.call(toolset, tool, args)` → one MCP toolset call. `p9_lib.run_py(code)` → run Python in the editor, get parsed JSON back. `p9_lib.capture(path)` → save the editor viewport image, returns `{saved, bytes}`.
+- **Proof:** used for essentially all Pass 9–10 editor work (dressing sweep with per-item ground-Z read-backs, PCG audit D7, TreeBridge spike calls).
+- **Status:** PROVEN (seed — growing; TOOLING.md item 1 is its roadmap).
+- **Release notes:** hardcoded `C:\Users\cloud\tree-ue` path and the loopback MCP URL (`http://127.0.0.1:8123/mcp`) must become parameters. The capture route is `EditorToolset.EditorAppToolset.CaptureEditorImage` — the agent's own camera inside the editor, independent of the user's viewport (proven since Pass 1).
+
+### B2. Raw MCP client — `mcp.py`
+- **Type:** Python helper.
+- **Problem it kills:** no SDK needed to drive Unreal's MCP server: a ~40-line client does the JSON-RPC handshake (`initialize` → session id → `tools/call` with the `call_tool` meta-tool), and `describe_toolsets` / `describe_tools` enumerate what a given engine build actually exposes — which differs per build and must never be assumed.
+- **Invoke:** `mcp.init()` once per process; `mcp.rpc("tools/call", {"name": "call_tool", "arguments": {"toolset_name": ..., "tool_name": ..., "arguments": {...}}})`.
+- **Proof:** every MCP interaction in passes 5–10 went through it (143 toolsets enumerated on UE 5.9.0-61469031).
+- **Status:** PROVEN.
+- **Release notes:** the meta-tool names (`call_tool`, `describe_tools`, `describe_toolsets`, `list_toolsets`) are this MCP server's shape — re-derive them with `tools/list` on any new build rather than hardcoding. One measured quirk to document for strangers: a "slow" variant client returned empty content for calls the plain client answered — result parsing must treat empty content as failure.
+
+### B3. World Partition pinning from Python — descriptor Guid structs
+- **Type:** Python helper / technique-recipe.
+- **Problem it kills:** loading specific World Partition actors into the editor used to require either the World Partition editor UI or a toolset call with string-mangled GUIDs (B4). Worse, Pass 6 recorded pinning as flat-out blocked ("the editor world has no actor descriptor with that GUID") and Pass 8B recorded "FGuid cannot be constructed in Python" as the reason. Both were format problems, not walls.
+- **Invoke:** in editor Python: `descs = unreal.WorldPartitionBlueprintLibrary.get_actor_descs()` (no arguments — it reads the editor world); each descriptor exposes `label`, `name`, `guid` (a Guid struct — `guid.to_string()` gives 32 undashed hex), `bounds`, `actor_package`. Pass the **Guid structs themselves** to `unreal.WorldPartitionBlueprintLibrary.pin_actors([guid, ...])`. To load everything near a spot: `get_intersecting_actor_descs(unreal.Box(min=..., max=...))`, filter by label (e.g. `Landscape` proxies), pin those. Loading is async — poll `get_all_level_actors()` for the label across calls.
+- **Proof:** Pass 10 (2026-12-13): pinned `PCG_Emberwood` (GUID 87D54911415FD043EA97929771D9B15D) + the landscape proxies intersecting the audit area; the actor loaded with all 3 generated ISM components (395 instances) and traces landed. 823 descriptors enumerated in the TreeWorld WP map.
+- **Status:** PROVEN.
+- **Release notes:** supersedes B4 for Python callers — B4 remains the route for raw toolset calls. The one thing Python still cannot do is *construct* an FGuid from ints or text (`import_text` fails); you never need to if you take structs from `get_actor_descs()`. Document that distinction prominently — two lanes lost time conflating them.
+
+### B4. World Partition pinning via MCP toolset — hyphenated GUID strings
+- **Type:** MCP tool route.
+- **Problem it kills:** the toolset `Engine.WorldPartitionBlueprintLibrary.PinActors` rejects the undashed hex that `guid.to_string()` returns — the failure message ("no actor descriptor with that GUID") reads like the actor doesn't exist, and it blocked editor-side WP work for a full pass (Pass 6 deferred Data Layer work partly on this).
+- **Invoke:** take the descriptor's 32-hex GUID, insert dashes as 8-4-4-4-12, pass as strings to the toolset call `PinActors`. 
+- **Proof:** Pass 7 (2026-12-13): with dashes inserted, **all 682 descriptors pinned → 682 editor actors loaded** (was 16 always-loaded). Editor-side WP work unblocked from that point.
+- **Status:** PROVEN.
+- **Release notes:** B3 is the better route from Python; this entry stays because raw toolset callers (and the future TreeBridge `PinCellsForArea` verb, A3) need the string format documented. The real fix is Epic-side error text; until then this is the trick.
+
+### B5. Template-object editing route — editing SCS component templates directly
+- **Type:** technique-recipe.
+- **Problem it kills:** a Blueprint whose SCS tree is damaged (components exist as templates but never construct — Pass 7 stage 2) cannot be repaired by adding components, and the Blueprint DSL can't read it either (K4). Lanes burned hours on SCS surgery routes that were all dead.
+- **Invoke:** enumerate the BP's component templates via the SubobjectData subsystem's `export_text()` — it exposes every template's full object path (e.g. `...SpringArmComponent_0__A9892D03`). `unreal.load_object` on those paths gives you the live template objects; edit their properties directly (arm length, collision test, mesh, relative transform), save the BP. For building a *new* character: **duplicate a BP that provably constructs** (we used a pack demo character), then re-apply your deltas to the duplicate's templates and CDO — never resurrect the damaged BP.
+- **Proof:** Pass 8 (2026-12-13): BP_TreeHeroP8 built exactly this way — spawn test constructs CameraBoom (arm 350, collision test ON) + FollowCamera; PIE captures `proof/world-pass8/cam_spawn.png`, `cam_slope.png`, `cam_shore.png` (the under-map camera defect died here). The same route set the gun component's template properties and the NPC walkers' mesh/movement templates (Pass 8B).
+- **Status:** PROVEN.
+- **Release notes:** template paths contain per-BP hash suffixes — always enumerate fresh via `export_text()`, never hardcode a path from another BP. This is the manual version of what TreeBridge `AddComponent` (A2) will automate.
+
+### B6. CDO variable → component template rebind
+- **Type:** technique-recipe.
+- **Problem it kills:** asset migration can silently sever a Blueprint's CDO variables from their component templates — the FPS character's `SK_Gun` / `SK_Arms` / `FPS_Camera` variables read `None` at runtime ("Accessed None trying to read property SK_Gun") even though the components exist in the package with the right meshes already on them (Pass 6 weapons spike).
+- **Invoke:** census the BP package's subobjects to find the `*_GEN_VARIABLE` component templates; use the ObjectToolset `SetProperties` to bind each CDO variable to its template object; save; **verify again after a full editor restart** (bindings must read back from disk, not from the live session).
+- **Proof:** Pass 6 stage 1 (2026-12-13): all three variables rebound; PIE proof — pawn with live `SK_Gun` component + SK_FPGun mesh, 5 BP_Bullet projectiles in flight, `proof/world-pass6/fire_view.png`. Bindings survived the restart re-check.
+- **Status:** PROVEN.
+- **Release notes:** none beyond the restart-verify step — which is the point of the entry: a same-session read-back is not proof for CDO edits.
+
+### B7. Child-class CDO defaults pattern (per-instance values for BP variables)
+- **Type:** technique-recipe.
+- **Problem it kills:** variables added via `add_member_variable` are **not instance-editable** ("cannot be edited on instances") — so per-actor configuration (an NPC's role, its seed) cannot be set on placed instances, and there is no `remove_member_variable` API to clean up mistakes.
+- **Invoke:** create a child Blueprint of the base class; set the differing values on the **child class's CDO**; place instances of the child. 
+- **Proof:** Pass 8B: `BP_NPCWalker_Patrol` (child of BP_NPCWalker) carries `NpcRole=1, Seed=5` on its CDO, verified from a fresh load; placed patrol NPCs behave as patrols while parent-class instances stroll (PIE-proven, ledger Pass 8B item 4).
+- **Status:** PROVEN.
+- **Release notes:** this is the manual pattern TreeBridge `SetVariableDefault` (A3) automates. Related trap, same pass: a variable named `Role` collides with AActor's native `Role` property and is silently renamed `Role_0` — name state variables with a prefix.
+
+---
+
+## C. Blueprint DSL — the graph-authoring dialect that works today
+
+The MCP Blueprint DSL can write graph logic into Blueprints (the Python API cannot — K3). It has its own grammar traps, each measured. These entries are the cheat-sheet.
+
+### C1. The `(else ...)` rule — DSL branch form
+- **Type:** technique-recipe.
+- **Problem it kills:** in this build's Blueprint DSL, an `(if cond A B)` with **bare trailing statements has no else** — the trailing statements join the THEN branch. A two-way branch written that way is dead when the condition is false and double-fires the "else" statements as extra then-statements when true. This cost ~1 hour in Pass 8: a day/night cycler whose key input "didn't work" was actually firing every press — into a dead branch.
+- **Invoke:** spell the else explicitly: `(else stmt ...)`. For multi-way state application, prefer sequential single-branch `if`s, each fully setting its locals (the form the working ApplyState uses).
+- **Proof:** Pass 8 isolation tests (BumpTest / BumpCall / BumpIf) named the exact failing form; after the rewrite, N/M keys cycle time/weather presets in PIE with numeric read-backs (sun 1.0→0.65, lamps 0→700, preset 2→3→4).
+- **Status:** PROVEN.
+- **Release notes:** single-branch `if` (no else) is unaffected. TreeBridge v2 graph-wiring verbs remove this surface entirely; until then this rule goes in the README in bold.
+
+### C2. DSL working forms — member calls, member reads, enums, struct breaks
+- **Type:** technique-recipe.
+- **Problem it kills:** the DSL's surface forms are not guessable, and each wrong guess fails as a compile error or a silent no-op: the loading-screen build took four grammar iterations (Pass 5 stage E) and the fire event four more (Pass 8).
+- **Invoke:** the forms that work: member call head is `self.SetVisibility` with the target pin named `self`; member reads are `(self.LoadPanel)`; enum values are plain strings (`"Visible"`); struct field access goes through the break node (`GameplayStatics.BreakHitResult`); a null literal has one accepted spelling (found by iteration in the fire-event build). DSL writes **upsert** — rewriting one handler preserves the BP's other handlers (the Quit handler survived the NEW GAME rewrite).
+- **Proof:** Pass 5 loading step (SetVisibility → SetPercent steps → Delay chain → RemoveFromParent, click-verified in PIE) and Pass 8 fire event (camera trace → SpawnActor BP_Bullet → sound → Niagara → impact FX + impulse; live-fire proof `proof/world-pass8/fire_aim.png`, `fire_shot.png`).
+- **Status:** PROVEN.
+- **Release notes:** ship these as a worked-examples file, not prose — two complete known-good DSL programs (a UI flow and a gameplay event) teach the dialect faster than any grammar doc. The examples live in the ledger (Pass 5 stage E, Pass 8 weapon stage) and need extracting into the repo's `Tests/` fixtures.
+
+### C3. Int-centimeter state pattern (the `"real"` crash workaround)
+- **Type:** technique-recipe.
+- **Problem it kills:** K1 — float member variables cannot be created from Python in this build (editor crash). NPC/AI state (home position, speeds, radii) is naturally float data.
+- **Invoke:** store all BP member state as **integers in centimeters** (and ticks for time); do float math inside graph expressions (vector math, conversions at the point of use), never in member variables. Int and bool member vars are proven safe to create.
+- **Proof:** Pass 8B: BP_NPCWalker's 13 int vars (incl. state machine, attention timer decaying exactly 1/tick ≈ 15 s at 900 ticks) drive stroll/patrol/flee/converge behaviors, all PIE-observed with numeric sampling.
+- **Status:** PROVEN.
+- **Release notes:** this is a workaround, and TreeBridge `SafeAddVariable` (A1) is the fix — the pattern stays documented because agents on stock builds (no plugin) will still need it. Mark it clearly as "until you install TreeBridge."
+
+### C4. DSL forms for gameplay save/load — the measured dialect pack (Pass 12)
+- **Type:** technique-recipe.
+- **Problem it kills:** writing real gameplay functions (save/load) in the DSL took five error-driven iterations; every trap below is now documented with the compiler's own correction.
+- **Invoke (all PROVEN in BP_TitlePC.TreeSaveNow/TreeLoadNow, L5):**
+  - Function graphs must exist first: `BlueprintEditorLibrary.add_function_graph(bp, name)`, then `BlueprintDslToolset.Write` with `{"assetPath": ..., "dsl": ..., "scope": "<FunctionName>"}`. Write returns the normalized DSL as read-back — check it.
+  - **Parameters are referenced by their BARE name** (`` `SlotIdx` ``), NOT `local.SlotIdx` — the compiler error says so explicitly ("Undefined variable local.SlotIdx. Available: [SlotIdx]"). (Locals declared in `(locals ...)` still use `local.Name`.)
+  - Authored names are mandatory: `Actor.K2_GetActorLocation`, `Actor.K2_SetActorLocation` (plain `GetActorLocation` → "is not a reference" error listing the real name).
+  - Member **get** on another object = call form with the target positional: `` (`/Game/World/Systems/BP_DayNight.TimePreset` _dn) ``. Member **set** = `(set \`/Game/Save/BP_TreeSave.PosX\` _save value)` (Owner.Member path, then target, then value).
+  - Class arguments use the `class:` token with the generated-class path: `class:/Game/Save/BP_TreeSave.BP_TreeSave_C`; GetActorOfClass with a BP class works the same way.
+  - Statics omit the hidden WorldContext pin: `(`GameplayStatics.GetPlayerPawn` 0)`, `(`GameplayStatics.SaveGameToSlot` _save _slotname 0)` (trailing default-valued args may be dropped in the read-back — semantically identical).
+  - **Vectors:** `(make \`Vector\` ...)` FAILS ("it has a native make function") — build with `(`KismetMathLibrary.MakeVector` x y z)`; split with a multi-output bind `(bind (_x _y _z) (`KismetMathLibrary.BreakVector` _loc))` — the writer normalizes this to `(.x ...)` attribute reads in the read-back. `(break \`Vector\` ...)` and backticked `_loc.x` atoms both fail.
+  - Casts bind as expressions: `(bind _save (cast \`/Game/Save/BP_TreeSave\` _loaded))`.
+  - BP function call on an object: `` (`/Game/World/Systems/BP_DayNight.ApplyState` _dn) `` (asset path + .Function, target positional).
+  - Slot names: `(`KismetStringLibrary.Concat_StrStr` "TreeSlot" (`KismetStringLibrary.Conv_IntToString` `SlotIdx`))`.
+- **Proof:** Pass 12 — both functions compiled clean, saved, and the PIE round-trip restored position/time/weather exactly (L5). Scripts: `p12_save1.py` → `p12_save3.py` on the Razer (the iteration errors are in their outputs).
+- **Status:** PROVEN.
+- **Release notes:** this is the worked-examples file C2 asked for — extract TreeSaveNow/TreeLoadNow as the repo's canonical DSL example pair (a save system is the most-copied gameplay pattern there is).
+
+---
+
+## D. Placement, physics, and streaming techniques
+
+### D1. Trace-grounded placement (never place by guessed Z)
+- **Type:** technique-recipe.
+- **Problem it kills:** actors placed at flat guessed heights float or sink wherever terrain isn't flat — Rene caught a hovering barrel in a hero screenshot (Pass 8, 2026-12-13 10:11 PT: "That photo has floating items"), and the old range barrels sat on z=1000 guesses across a crest where terrain runs 954–1038 cm. Every visible placement defect in this project traces to a guessed Z.
+- **Invoke:** before placing, line-trace down at the target XY (editor world, `SystemLibrary.line_trace_single`, Visibility channel), set the actor's Z from the hit, then read the final gap back. **HitResult fields are protected in Python and `BreakHitResult` is not Python-exposed in this build** — parse the hit from `hit.to_dict()` (Pass 10: `impact_point` comes back as a Vector) or from the `export_text()` string (the Pass 8 route). Mesh pivots matter: read the mesh's bounding box and place by the *base*, not the origin (see D7 — the boulder mesh's pivot is its center).
+- **Proof:** Pass 8 range fix — all 5 barrel instances re-grounded to terrain **+1.0 cm** each (stacked one rests on the barrel below, base = below-base + 91.5 − 2). Pass 9 dressing sweep: 43 props, per-item ground Z recorded, captures verified. Heightmap-grounded placement (reading the terrain heightmap directly, orientation verified against known landmarks) is the pre-WP ancestor of this technique (Passes 2/3/5).
+- **Status:** PROVEN.
+- **Release notes:** TreeBridge productizes this twice: `SpawnGrounded` (place + gap assert) and `LineTrace` (returns a plain struct, killing the export-text parsing) — A3. Until then, the parse-the-hit step is the part strangers will trip on; document it with the exact code.
+
+### D2. Small-local-patch grounding on slopes
+- **Type:** technique-recipe.
+- **Problem it kills:** ground-detail decals/discs (dirt patches under props) placed as one big tilted disc on curved terrain float at the edges or bury at the center — the first range dirt disc was grounded on a trace that hit a barrel stack's top and floated visibly.
+- **Invoke:** use **many small overlapping patches, each set to its own local terrain height** (trace per patch, D1), flat — never one large tilted patch fitted to a slope.
+- **Proof:** Pass 8 range fix: 8 small dirt discs (flattened cylinders, dirt material) each at local height read as continuous worn ground on the crest; the single-big-disc attempt was removed in the same stage after the capture showed it floating.
+- **Status:** PROVEN.
+- **Release notes:** none — a pure technique. Pairs with D3.
+
+### D3. Dirt-disc range dressing recipe (ground-life in miniature)
+- **Type:** technique-recipe.
+- **Problem it kills:** a gameplay area that is mechanically correct but reads as lifeless flat green in captures — Rene's second half of the same critique ("looks super lifeless"). Bare terrain + correct props still fails the eye test.
+- **Invoke:** dress the ground itself: small dirt patches at local height (D2) under the action, grass tufts scattered with the firing/usage lane kept clear, a simple fence/backstop line to close the space, a few scatter rocks. All pieces trace-grounded (D1); count the area's actors before/after.
+- **Proof:** Pass 8 range fix: 8 dirt discs + 56 grass tufts + 5 fence segments + 4 rocks; range-area actors 44 → 117; captures `proof/world-pass8/fire2_aim.png` / `fire2_shot.png` / `fire2_after.png` — the same angle that drew the critique, now reading as a place. Debris from impacts settles onto the dressed ground and reads as litter (the mid-air look in the original shot was a 0.4 s mid-flight still on a featureless plane — ground detail is what makes motion read correctly in stills).
+- **Status:** PROVEN.
+- **Release notes:** the recipe is mesh-agnostic; the specific meshes used (dirt material instance, grass, fence, debris-rock from the project's packs) are examples, not requirements.
+
+### D4. BP-instance physics rule (placed StaticMeshActors don't simulate in WP PIE)
+- **Type:** technique-recipe / known limit.
+- **Problem it kills:** physics props placed as plain StaticMeshActors in a World Partition level have **inert rigid bodies in PIE** — `is_simulating_physics()` reads True, mass reads 100 kg, and impulses, velocity sets, even a +600 cm teleport leave them at their exact placed positions. Measured four ways (Pass 8) before the pattern emerged. Any physics gameplay built on placed mesh actors silently does nothing.
+- **Invoke:** make the prop a **Blueprint** with a StaticMeshComponent template; set simulate-physics **via the method call on the component's `body_instance`** — it is not an editor property in this build. Place instances of the BP. Start-asleep bodies (`bSimulatePhysics` with sleep) wake correctly on impulse.
+- **Proof:** Pass 8: BP_TargetBarrel instances roll on spawn slopes and move under impulse (direct Python impulse moved one (1000,−6800,1000) → (987,−6881,1020)); live fire at impulse 40,000 tips the struck barrel ~1.3 m and drops the stacked one (90,000 launched the rescaled barrels over the fence — tune impulse to prop mass/scale).
+- **Status:** PROVEN.
+- **Release notes:** root cause of the SMA inertness was not identified (WP external-actor body quirk is the standing suspicion) — the entry documents the working route, not a theory. TreeBridge `SpawnPhysicsProp` (A3) packages it.
+
+### D5. Pawn gravity-gate for World Partition title streaming
+- **Type:** technique-recipe.
+- **Problem it kills:** a title-screen attract tour in a WP world **kills the player pawn**: streaming follows the view, the tour cameras leave the spawn area, the spawn cell unloads, and the idle pawn loses its floor, falls through the world, and dies at KillZ (~13 s into the title screen, measured). Any "live world behind the menu" design hits this.
+- **Invoke:** in the title PlayerController: on the first tick, set the pawn's CharacterMovement **GravityScale 0** (freeze it). On NEW GAME, set a pending flag; the tick restores GravityScale 1 **only when a downward trace from the pawn hits a floor** (with a generous tick-count fallback). The menu's stop-the-sequence call happens before the original title flow.
+- **Proof:** Pass 8 item 5: 35 s title idle → pawn alive (frozen at spawn); NEW GAME → trace gate fired, pawn settled to standing z=1152, alive at +14 s; captures `proof/world-pass8/attract_title_10s.png`, `attract_gameplay_fixed.png`.
+- **Status:** PROVEN.
+- **Release notes:** pair with a sane KillZ (this project: −3000, set Pass 7 — the default −1048575 means "fall forever"). Known residual: the tour plays once; the loop-restart check reads `IsPlaying` still true after finish in this build — a proper loop needs the OnFinished delegate route (follow-on, not yet built).
+
+### D6. NPC gravity gate (same pattern, walker variant)
+- **Type:** technique-recipe.
+- **Problem it kills:** NPC walkers placed in WP cells whose collision streams in late die at KillZ or hang mid-air when their cell loads — the D5 failure mode at NPC scale.
+- **Invoke:** in the walker's BeginPlay, zero CharacterMovement gravity while a `Gated` flag is set; tick probes a long downward trace (4,000 cm) and restores gravity on the first floor hit, with a failsafe tick count (1,200) so nothing hangs forever. Also place walkers near ground level rather than dropping them from altitude.
+- **Proof:** Pass 8B: street NPC pair found alive and gate-held in a PIE census instead of dead at KillZ; all four placed walkers (street/range/hub) survived streaming and performed their behaviors.
+- **Status:** PROVEN.
+- **Release notes:** D5+D6 are one pattern — "never let a character stand on a floor that streaming can remove; gate gravity on a floor trace." The release should ship it as one documented pattern with both call sites.
+
+### D7. PCG instance-vs-trace placement audit (the floating-boulder decisive test)
+- **Type:** technique-recipe.
+- **Problem it kills:** a cosmetic defect report — "PCG boulders floating at canopy height" (Pass 7 attract capture) — survived two passes of theorizing (sampler Z-offsets, post-generation terrain edits, WP-conversion height drift) because nobody had compared the generated instance transforms against the terrain directly. Visual suspicion is not a root cause.
+- **Invoke:** pin the PCG actor and the landscape proxies around the suspect area (B3); iterate the actor's `InstancedStaticMeshComponent`s; for each instance, `get_instance_transform(i, True)` (returns a bare Transform in this build — no success tuple) and line-trace the same XY with the PCG actor in the trace ignore list; compare instance Z (and mesh-bounds-adjusted base Z) against traced ground Z. Also trace bare terrain nearby as a sanity control.
+- **Proof:** Pass 10 (2026-12-13): all 395 PCG_Emberwood instances audited — **every traced instance origin sits exactly at traced ground height (diff 0.0)**. The 5 apparent outliers (origins z 9,175–10,940) are on the Peakstone ridge, where bare-terrain traces read the same heights — they are ridge-top boulders that *read* as floating against the canopy from a low camera. The rock mesh (`rock_boulder_b1`, bounds z −102.8…+113.3) has a **center pivot**, so correctly-placed boulders sit half-buried by design. Verdict: the generator was never broken; the defect was a misread photograph. The audit also eliminated the Transform Points Z-offset theory (offsets are (0,0,0), Pass 9 graph mapping).
+- **Status:** PROVEN.
+- **Release notes:** this audit is the generic "is my PCG placement actually wrong?" test — it belongs in the release as a script next to the PCG entries (G1/G2), with the ignore-list detail kept (tracing without ignoring the PCG actor measures the instances, not the ground).
+
+### D8. Heightmap cliff-step census (terrain QA metric)
+- **Type:** technique-recipe.
+- **Problem it kills:** a terrain defect that sample-based checks miss completely: the pass-1 heightmap had plausible values everywhere but a **166.5 m cliff in a single meter** baked into it (a hard mask edge in the generator) — it rendered as a dark "fin" artifact that two passes misattributed to materials and weightmaps. Sampled values were all sane; the defect was a *discontinuity*.
+- **Invoke:** census the heightmap's adjacent-sample differences: count diffs above a threshold (we used >4 m) and record the max. Healthy terrain: max step ~2.3 m, zero steps >4 m. Broken: 701 steps >4 m, max 166.5 m.
+- **Proof:** Pass 3 (2026-12-11): census named the band and the mechanism; after the generator fix (D9), re-census read **max adjacent diff 166.5 m → 2.28 m, steps >4 m: 701 → 0**, and the fin was gone from the same vista capture (`proof/world-pass3/vista.png`).
+- **Status:** PROVEN.
+- **Release notes:** a 10-line check that should run on every generated heightmap before import. The general lesson ships with it: for generated data, verify *derivatives* (diffs), not just values.
+
+### D9. Smoothstep swale blend (terrain generator fix pattern)
+- **Type:** technique-recipe.
+- **Problem it kills:** the root cause behind D8: a river-valley carve applied with a hard mask (`where(dist < 110, carved, original)`) creates a vertical wall exactly along the mask contour wherever uncarved terrain is much higher than the carve profile.
+- **Invoke:** fade the carve with a smoothstep over a distance band: `fall = smoothstep(135, 45, dist_river)`, `h = mix(h, smin_result, fall)` — identical generator otherwise; regenerate heightmap + weights, re-import, re-run the D8 census before capturing anything.
+- **Proof:** Pass 3: `terrain_gen2.py` on the Razer; post-fix census clean (D8 numbers); summit/landmark/spawn/lake sample heights unchanged outside the band, so prior placement stayed grounded.
+- **Status:** PROVEN.
+- **Release notes:** generator-side code, project-agnostic. Keep the rollback note: re-importing the previous heightmap restores the pre-fix state exactly.
+
+### D10. World Partition systems actors are transient — a placed singleton is not always loaded (Pass 12)
+- **Type:** known-behavior + design rule.
+- **Problem it kills:** hours of "the actor is gone" debugging: `BP_DayNight` (the time/weather singleton) exists in the level (its actor desc is in the WP data) but its **cell streams in and out with the view** — in PIE during the title attract tour, `get_all_actors_of_class` oscillated 1 → 0 → 1 as the tour cameras moved. Editor-side `pin_actors` (B3) did **not** hold the cell in PIE. `get_all_level_actors()` in the editor likewise returns only loaded actors (37 of 999 at one point) — absence from that list proves nothing; check actor **descs** (`get_intersecting_actor_descs`) for existence.
+- **Invoke / rule:** gameplay systems that must always exist (time/weather, save state, quest state) do NOT belong in placed WP actors. Put their state in a WorldSubsystem / GameInstanceSubsystem, or mark the actor's cell Always Loaded. Until then, any graph that does `GetActorOfClass` on a placed systems actor must tolerate null (TreeLoadNow's time/weather restore is best-effort when the cell is unloaded; position restore is unaffected — the pawn always exists).
+- **Proof:** Pass 12 save-proof session: desc-level pin + save, then PIE probes at ~5 s intervals read dn_count 1,1,1,1,0,0,0,1 across one tour cycle; the round-trip completed inside a loaded window.
+- **Status:** PROVEN (behavior measured); the subsystem migration is DESIGNED, not built.
+
+---
+
+## E. Sequencer + rendering
+
+### E1. CameraCut binding via the Sequencer toolset call
+- **Type:** MCP tool route.
+- **Problem it kills:** a Sequencer CameraCut section's camera binding **cannot be set from Python** — three measured failures (typed setter rejects the GUID, the binding-ID struct construction is rejected, the Python extension call fails parameter conversion on the binding proxy). Pass 5's flyover shipped with a "one manual drag on first open" caveat because of this.
+- **Invoke:** the MCP toolset call `SequencerScripting.MovieSceneSectionExtensions.SetCameraCutBinding` via `call_tool`, with `section={refPath}`, `cameraBinding={bindingId: "<dashed GUID>", sequence={refPath}}`, `rootSequence={refPath}`. Read the bindings back after setting.
+- **Proof:** Pass 6 stage 3 (2026-12-13): all 3 sections of `LS_Pass6_Reel` read back bound to the exact GUIDs ordered; the MRQ render's log confirms all 3 cuts expanded with the right cameras. Full recipe in FILMING.md.
+- **Status:** PROVEN.
+- **Release notes:** note the dashed-GUID string again (same format family as B4). Also record the adjacent limit found the same stage: `CineCameraComponent` exposes no look-at tracking property in this build — aim shots by keyframed transforms, not tracking settings.
+
+### E2. MRQ job recipe — `ensure_job_has_default_settings`
+- **Type:** technique-recipe.
+- **Problem it kills:** a hand-built Movie Render Queue job renders **zero passes** with no error — in 5.9 the beauty pass is not implicit; unless the job's configuration gets the deferred pass + game-override settings, the render "succeeds" empty.
+- **Invoke:** build the job, set output/PNG/AA settings on the job's configuration first, then call `MoviePipelineEditorLibrary.ensure_job_has_default_settings(job)` (adds the `MoviePipelineDeferredPassBase` instance + GameOverrideSetting), then queue. Our render config: 1920×1080, 24 fps, PNG sequence, spatial AA ×4, temporal ×2.
+- **Proof:** Pass 6: first full render completed all **504 frames in 98 s**; shipped reel `proof/world-pass6/pass6_reel.mp4` (21 s, 1920×1080). (One later render was interrupted by the known GPU-driver fault at frame 383 — a hardware/driver event, not a recipe failure; see the crash record in WORLD-LEDGER.md.)
+- **Status:** PROVEN.
+- **Release notes:** call order matters (settings first, ensure-defaults second) — document it as a numbered recipe, not a paragraph.
+
+---
+
+## F. Water
+
+### F1. WaterBodyLake full-render fix — `always_generate_water_mesh_tiles`
+- **Type:** technique-recipe.
+- **Problem it kills:** a `WaterBodyLake` renders only the half of the lake near the editor's working area — a straight cut through the lake center — even though the body's spline, info mesh, and data API all cover the full ellipse. Two lanes chased stale-zone and spline-rebuild theories first; the captures of the *identical* partial patch across respawns were the clue it wasn't stale data.
+- **Invoke:** set `WaterBodyLakeComponent.always_generate_water_mesh_tiles = True`. Supporting recipe from the same stage: spawn the **WaterZone first**, sized/placed on the lake, *before* the body registers; if spline edits don't rebuild the info mesh, toggle `set_water_body_static_mesh_enabled(True)` once (forces the rebuild — verify the new info mesh's bounds cover the spline) then turn static-mesh mode back off.
+- **Proof:** Pass 7 (2026-12-13): whole lake renders — top-down `proof/world-pass7/r_top3.png` (full ellipse, turquoise shore → deep center), vista and in-PIE captures match. Stock `Water_Material_Lake` instance ships depth color + Gerstner waves; no custom material work was needed.
+- **Status:** PROVEN.
+- **Release notes:** the default-False behavior is arguably correct for huge worlds (tiles generate around the camera at runtime); the entry should say *when* to flip it (small/medium lakes, editor verification) rather than "always set True." TreeBridge `ConfigureWaterBody` (A3) will set + verify rendered bounds vs spline bounds.
+
+---
+
+## G. PCG authoring
+
+### G1. PCG graph authoring via toolsets — the measured settings routes
+- **Type:** technique-recipe.
+- **Problem it kills:** building PCG graphs by tool calls hits three separate silent traps: (1) the weighted mesh selector's entries can't be set from Python (the struct property is protected) and `UpdateNode` can't touch the read-only selector; (2) Create Points Grid defaults to **World** coordinate space, so a volume placed away from the origin generates points at the origin and culls everything — the graph "works" and produces nothing; (3) a PCGVolume's base box is 2×2×2 m, so world size = actor scale × 2, which inverts everyone's first size guess.
+- **Invoke:** (1) set selector entries via the ObjectToolset `SetProperties` with a JSON string at `descriptor.staticMesh`; (2) set the grid node's `coordinateSpace=LocalComponent`; (3) size volumes by scale with the ×2 rule. Regeneration note: `UpdateNode` on a live instance triggers regeneration by itself.
+- **Proof:** Pass 5 stage G (2026-12-12/13): PCG_ForestGen generated **395 instances** in 3 ISM components (233 trees / 105 bushes / 57 rocks) from one volume; PCG_CityGen generated a **48-house district** on a 24×30 m grid. Captures `proof/world-pass5/g_forest.png`, `g3_city_high.png`. Parameters documented in GAME-DESIGN.md §10.
+- **Status:** PROVEN.
+- **Release notes:** the two graphs are TreeWorld-shaped examples; the release wants the *parameterized* shape (TOOLING.md item 7: palette/biome Data Assets + exclusion as first-class, not one hero graph). Known v1 limits to state honestly: no path/water exclusion masks yet (volumes are placed to avoid the river), grid houses can touch at corners, all generated houses face one way.
+
+### G2. PCG graph introspection via `get_settings()`
+- **Type:** Python helper / technique-recipe.
+- **Problem it kills:** you cannot fix or audit a PCG graph you cannot read. Node settings are not uniformly exposed as editor properties; several introspection routes return names without values.
+- **Invoke:** load the graph asset, iterate `graph.get_editor_property('nodes')`, and call `node.get_settings()` — the settings object's class name identifies the node type (`PCGSurfaceSamplerSettings`, `PCGTransformPointsSettings`, `PCGStaticMeshSpawnerSettings`…), and its editor properties carry the real values.
+- **Proof:** Pass 9: PCG_ForestGen fully mapped this way (sampler 0.0045 pts/m², steepness 1.0 → slope filter → thin → transform offsets (0,0,0), scale 0.85–1.35 → weighted spawner, one shared point set) — the map that eliminated the Z-offset theory before the D7 audit ran.
+- **Status:** PROVEN.
+- **Release notes:** pairs with D7: G2 reads the graph's *intent*, D7 measures the *output*. Both are needed; either alone misleads.
+
+### G3. PCG volume spawn + execute via the PCGEditorSubsystem toolset (and the graph-clone parameter pattern)
+- **Type:** MCP tool route + technique-recipe.
+- **Problem it kills:** two traps in programmatic PCG placement. (1) `PCGComponent` in this build exposes **no Python generate method** — `regenerate_in_editor` is a bool property, and calling it raises `'bool' object is not callable`; lanes stall looking for a Python generation call that doesn't exist. (2) Duplicating an existing PCG volume actor **copies its generated ISM output**, so the duplicate arrives wearing the source's instances at the wrong place — stale output that looks like a generation bug.
+- **Invoke:** toolset `PCGEditor.PCGEditorSubsystem`: `SpawnGraphInstance {graph:{refPath}, name, transform{translation, rotation, scale3D}}` (scale follows the ×2 rule from G1: a PCGVolume's base box is 2 m, so scale 150 = 300 m) → get the component's path from Python (`actor.get_components_by_class(unreal.PCGComponent)[0].get_path_name()`) → `ExecuteGraphInstance {executionSource:{refPath: <component path>}}` → poll the actor's ISM instance counts from Python until stable. **Per-region parameters = graph clones:** duplicate the graph asset (`EditorAssetLibrary.duplicate_asset`), edit the clone's sampler `points_per_squared_meter` directly on the settings object, and edit the weighted spawner's entries **in place** on the selector object (`mesh_selector_parameters` is read-only as a property, but the returned `PCGMeshSelectorWeighted` object is mutable: build `PCGMeshSelectorWeightedEntry` structs, set each entry's descriptor `static_mesh`, `sel.set_editor_property('mesh_entries', entries)`, save). Never set the selector back onto the settings — that set is the read-only failure.
+- **Proof:** Pass 10 (2026-12-13): two grass graphs cloned from PCG_ForestGen (PCG_GrassThick 0.30 pts/m², PCG_GrassSparse 0.04 pts/m², entries read back after save); six volumes spawned + executed in one run — Meadow 12,467 / Hub 4,422 / Crown 2,015 / Emberwood undergrowth 3,574 grass instances, a fresh forest patch 158, a fresh city district 12 houses; **22,648 instances total, counts identical after a level save + re-read**.
+- **Status:** PROVEN.
+- **Release notes:** the failed first attempt is part of the lesson — one duplicated volume (with stale Emberwood output) was created and deleted in the same stage. Also record: `ExecuteGraphInstance` returns an empty message list on success; the ISM counts are the proof, not the return value.
+
+### G4. SceneCapture2D proof captures — frame-lag + unloaded-cell rules
+- **Type:** technique-recipe / known limit.
+- **Problem it kills:** editor-UI captures (`CaptureEditorImage`) photograph whatever window covers the viewport (a Message Log panel produced five identical, useless "proofs" in Pass 10). The SceneCapture2D route avoids the UI — but has its own two traps: (1) exporting the render target in the same editor call as `capture_scene()` returns the **previous** frame (one-frame lag — consecutive shots come back as near-identical pairs); (2) a capture aimed at a World Partition cell that isn't editor-loaded renders black void, even though PCG generation there succeeded (PCG reads landscape data directly; the editor camera needs the cell pinned/loaded first, B3).
+- **Invoke:** one SceneCapture2D actor + one render target (RGBA8, `SCS_FINAL_COLOR_LDR`); per shot: pose + `capture_scene()` in one call, **wait several seconds of editor ticks**, export with `RenderingLibrary.export_render_target` in a *separate* call. For WP areas, pin the intersecting descriptors first and verify a ground trace hits before capturing.
+- **Proof:** Pass 10: meadow/hub player-height captures show the new grass fields in place (counts in G3 are the hard proof). Named artifact: this route renders foliage near-black and the overall grade darker than the live viewport (no editor exposure/grade in the capture path) — use it for placement/coverage proof, never for color/art verdicts; art proof still wants a viewport or PIE capture.
+- **Status:** PROVEN (with the artifact documented).
+- **Release notes:** the one-frame lag is the keeper detail — it silently produces plausible-but-wrong evidence, the exact failure this registry exists to prevent.
+
+---
+
+## H. Verification harness techniques
+
+The project's discipline: a claim is done only when read back at the destination. These are the routes that make UI flows, input, and performance provable without a human at the keyboard.
+
+### H1. WidgetFinder + WidgetExecutor PIE UI proofs
+- **Type:** MCP tool route.
+- **Problem it kills:** "the menu works" was unprovable without a human clicking — and OS-level synthetic clicks are unreliable in this setup (K2, K6). 
+- **Invoke:** in PIE, locate live widgets with the WidgetFinder toolset (query by name/class), act with the WidgetExecutor toolset (`Click` returns Handled/Refused with the reason — a Refused click is data, e.g. it exposed a real 0-width menu slot in Pass 4), and assert state changes (widget counts, input mode) numerically.
+- **Proof:** Pass 4: NEW GAME click Handled → menu widget count 1 → 0, input back to game (after the finder exposed the 0×54.9 button geometry that was the actual bug). Reused for every title-flow proof since (Passes 5, 6, 7, 8).
+- **Status:** PROVEN.
+- **Release notes:** the Pass 4 lesson ships with it: when a click is Refused for geometry reasons, believe it — the widget's arranged size is ground truth, not the designer's preview.
+
+### H2. InputToolset `ApplyInput` — PIE input proofs with handled-tick counts
+- **Type:** MCP tool route.
+- **Problem it kills:** "the gun fires" needs more than a screenshot: the weapons spike's blocker was invisible (an input action that didn't exist) until input application reported **handledTicks 0, bHasHandler false**.
+- **Invoke:** apply a held/released input via the InputToolset during PIE; read back `bHasHandler` and `handledTicks` per press; corroborate with world state (projectile census, component read-backs).
+- **Proof:** Pass 6 stage 1: after the DefaultInput.ini fix, LeftMouseButton reads bHasHandler true, **2 handled ticks per press**, 5 live BP_Bullet projectiles mid-run — vs 0/false at the spike baseline. The fix it verified: appending the legacy Action/Axis mappings the character BP binds (Fire/Jump/MoveForward/MoveRight/Turn/LookUp…) to `Config/DefaultInput.ini` — backup first, and write the file by append, not shell interpolation (the first attempt mangled quotes via shell escaping and was restored from backup).
+- **Status:** PROVEN.
+- **Release notes:** the handled-tick metric is the keeper — it distinguishes "input system ate it" from "handler ran" from "nothing is bound," three failures that look identical on screen.
+
+### H3. Perf StatsToolset `GetFrameTimings` — real FPS numbers
+- **Type:** MCP tool route.
+- **Problem it kills:** performance claims without instrumentation are vibes; console-command hacks to get frame times are fragile across builds.
+- **Invoke:** `StatsToolset.GetFrameTimings` during PIE gameplay; sample repeatedly (we took 8 samples over ~12 s) and report frame / game-thread / render / RHI / GPU times separately.
+- **Proof:** Pass 5: frame pinned at 16.67 ms (the 60 FPS PIE cap) with game 6.6–8.3 ms and GPU 7.2–8.2 ms — i.e. headroom, stated as headroom. Pass 6 WP map: 16.67 / game 5.14 / render 5.53 / RHI 2.15 / GPU 7.17 ms — the WP conversion cost nothing measurable at spawn.
+- **Status:** PROVEN.
+- **Release notes:** report the cap when you're at it — "60 FPS" at a 60 cap means "≥60 with unknown headroom," and the thread timings are what prove the headroom.
+
+### H4. Python harness rules — BP function calls, execute_python contract, camera + window traps (Pass 12)
+- **Type:** technique-recipe.
+- **Problem it kills:** four separate harness illusions that each cost a debugging cycle: "the BP function doesn't exist," "the script returned nothing," "the camera didn't move," "the screenshot shows a log window."
+- **Invoke:**
+  - **Call BP functions from Python as snake_case methods** on the live instance: `pc.tree_save_now(0)`, `dn.cycle_time()`, `a.apply_state()` — all execute. The CamelCase attribute does NOT exist (`AttributeError`); `obj.call_method('TreeSaveNow', (0,))` also works. This is how a harness drives in-game graph logic (L5) without synthetic input.
+  - **execute_python returns only the LAST TOP-LEVEL expression's value.** A `json.dumps(...)` inside an if/else branch returns EMPTY (looks like a dead editor). Build a dict in branches, end with a bare top-level `json.dumps(out)`. And **`time.sleep` is banned inside** execute_python ("use await asyncio.sleep") — poll from the OUTER client process with real sleeps between calls.
+  - **Viewport camera:** use the static `unreal.EditorLevelLibrary.set_level_viewport_camera_info(loc, rot)` (2 args, read-back via the matching get). The `LevelEditorSubsystem` namesake demands a third `viewport_config_key` argument and fails without it.
+  - **The Message Log window reopens floating after PIE sessions** and photobombs desktop screenshots (it did in Pass 11 and Pass 12). Close it from the step runner: EnumWindows → title match "Message Log" → PostMessage WM_CLOSE (0x0010), then shoot.
+  - Scanning `get_all_actors_of_class(world, unreal.Actor)` over a streaming PIE world can exceed the MCP client's 120 s timeout while cells churn — query by the SPECIFIC class, and never while a heavy stream is mid-flight if a lighter probe will do.
+- **Proof:** Pass 12 save-proof session (snake_case calls drove the whole round-trip; the empty-return, sleep-ban, camera-key, and Message Log traps each fired and were isolated in-session). Scripts `p12_saveproof3.py`, `p12_cam4.py`, step payloads on the Razer.
+- **Status:** PROVEN.
+
+---
+
+## I. Desktop + Launcher workflows (Windows agent driving)
+
+The agent also drives the Windows desktop itself (Epic Launcher, dialogs) by synthetic mouse through a helper library (`winlib.ps1`: window enumeration, foreground control, per-mille relative clicks, window/rect/full-desktop captures). These entries are the measured rules of that environment.
+
+### I1. Fab-in-Launcher mouse intake route
+- **Type:** editor workflow.
+- **Problem it kills:** getting owned Fab content into a project with no working API route — and a wrong "not owned" verdict (Pass 8B) drawn from the Launcher's incomplete in-app library grid, which nearly closed the City Sample question incorrectly.
+- **Invoke:** Epic Launcher → **Fab** (left rail) → the listing (or Fab → My Library) → confirm **"Saved in My Library"** → **Create project** (for project-type content) or **Add to project** (for asset packs) → name/folder/engine-version dialog → Create. Verify at the destination: the project folder + `.uproject` on disk, file count and total size read back (City Sample: 149,286 files, 104.22 GB installed vs the 95.98 GB compressed download figure).
+- **Proof:** Pass 8C (2026-12-13): City Sample claimed and downloading with two progressing read-backs (3.17 GB → 7.05 GB of 95.98 GB, ~220 Mbps); Pass 10: install verified complete (file count exactly matches the Launcher's own manifest count in its log: `RequestInstallFromCache … 149,286 file(s)`). **Fab is the source of truth for library ownership — not the Launcher grid.**
+- **Status:** PROVEN.
+- **Release notes:** ownership checks happen on Fab itself. Engine-version note: the sample is a 5.8 project; content moves into a 5.9 project by asset migration, not by opening the sample in 5.9. Fab's UE-format delivery also has an editor-side half: the Launcher log's `LogFabPluginsManager` shows a per-engine-version Fab plugin (local port 23429) that the editor connects to — worth documenting for anyone automating intake.
+
+### I2. Desktop driving discipline — foreground-verify, modal geometry, window ground truth
+- **Type:** editor workflow.
+- **Problem it kills:** synthetic mouse clicks on Windows desktop apps fail in three characteristic ways, all hit repeatedly: (1) a click on a non-foreground window is eaten as an activate-only click; (2) modal sheets render offset (~18 px lower) from where window-rect capture geometry suggests — three clicks missed a Create pill by exactly that before a full-desktop measurement fixed it; (3) window-rect captures lie when windows overlap (two maximized windows can share one rect; a capture shows whichever is on top).
+- **Invoke:** before every consequential click: `SetForegroundWindow` + verify `GetForegroundWindow` equals the target **in the same step**. Measure modal geometry from a **full-desktop capture**, never from the window capture. When the screen state is confusing, enumerate windows (EnumWindows: handle, title, rect) — that output is ground truth. Our measured reference layout (Razer): VirtualScreen −3840,−339, 5760×1419, three 1920×1080 displays; Launcher maximized on the primary at −8,−8…1928,1040.
+- **Proof:** Pass 8C (foreground rule + modal offset, Create clicked first try after the fix); Pass 10 (EnumWindows resolved a "phantom photo on the desktop" confusion into a simple z-order/overlap explanation).
+- **Status:** PROVEN.
+- **Release notes:** the layout numbers are this machine's; the *discipline* is the release content. One open characterization (Pass 10): in the Fab add-to-project picker, the "Show all projects" checkbox did not register two synthetic clicks while the same modal's buttons did — treat web-view checkboxes as suspect and verify state change by screenshot diff after any click that matters.
+
+### I3. Fab library inventory from the local SQLite DB
+- **Type:** technique-recipe.
+- **Problem it kills:** "what do we own?" had no enumerable answer account-side; the Launcher's local Fab database (`VaultCache\FabLibrary\listings_v1.db`, tables `catalog` / `local_listing` / `listing_acquisition`) is readable with any SQLite tool.
+- **Invoke:** copy the DB read-only, query `local_listing` for cached listings (title, seller, acquisition state).
+- **Proof:** Pass 2 inventory (27 downloaded listings + catalog titles) and Pass 10 cross-checks came from it.
+- **Status:** PROVEN, with a hard limit.
+- **Release notes:** **the local DB holds only cached listings (41 rows here) — it is NOT the full library** (385 products in the live Fab My Library view). Use it for what's-on-disk questions, never for ownership verdicts (that's I1's Fab check).
+
+### I4. Restore-Packages modal dismissal + editor relaunch route
+- **Type:** editor workflow.
+- **Problem it kills:** after a hard editor kill, the relaunched editor sits behind a **Restore Packages modal** that blocks all MCP calls for minutes while Windows reports the process "Responding" — indistinguishable from a hang from outside. (A modal "Blueprint Asset Compilation Error" dialog produces the same freeze; Pass 6 §6.5.)
+- **Invoke:** dismiss by posting `WM_CLOSE` to the editor's window handle (found by title via EnumWindows — the title becomes "TreeWorld - Unreal Editor" once the modal clears). UIAutomation, Esc, and coordinate clicks all failed against this modal; `WM_CLOSE` worked first try, twice. Relaunch route: a scheduled task running in the interactive session starts the editor (a plain SSH-spawned process lands in the wrong session); our task swaps in a known-good launch script — lanes must check the task's script contents before running it (Pass 9 found a leftover probe script in ours).
+- **Proof:** Pass 8 crash recovery (pid 72080 relaunch, modal dismissed, work resumed); Pass 9 plugin restart (pid 56096 → modal → WM_CLOSE → MCP live). Nothing is lost by dismissing Restore when the level was saved before the kill — which is why "save before any hard kill" is part of the route.
+- **Status:** PROVEN.
+- **Release notes:** task names and script paths are machine-specific; the release version is the pattern (interactive-session launcher + WM_CLOSE dismissal + save-before-kill), written generically.
+
+---
+
+## J. Lighting
+
+### J1. Atmosphere sun recipe — the white-1.0 ceiling
+- **Type:** technique-recipe.
+- **Problem it kills:** ~40 minutes of bisects chasing a "golden hour" that kept destroying the sky: in this 5.9 build, with `atmosphere_sun_light` on, the SkyAtmosphere treats the sun's color and intensity as physical inputs — a warm sun color (255,214,170) crushes the sky to dark slate; intensity 2.7–3.2 blows out orange; ≥1.35 darkens the sky. Separately, the level's `rayleigh_scattering_scale` was found at 1.0 vs the engine default 0.0331 (30×) and had to be restored.
+- **Invoke:** sun = white, intensity 1.0 (the ceiling that keeps a blue sky), angle does the warmth (pitch −58 / yaw 222 in our grade); SkyLight 1.0 real-time capture; fog density 0.0012 / falloff 0.3; golden feel from an unbound PostProcessVolume grade (saturation 1.10, contrast 1.04, gain (1.05, 1.00, 0.94), exposure +0.1, bloom 0.35, vignette 0.28). Day/night/weather states then drive intensity/color/fog numerically (the Pass 7 state tables, Pass 8 runtime cycler).
+- **Proof:** `proof/world-pass5/afterlight_vista.png` (blue sky kept, warm terrain, long shadows); the four day/night state captures and weather states in `proof/world-pass7/` all build on this recipe. Named limit: a true low-sun sunset is **not** achievable through this build's atmosphere sun — it needs a sky material/HDRI decision (open art call, recorded Pass 5).
+- **Status:** PROVEN.
+- **Release notes:** also record the adjacent Python trap found the same stage: `unreal.Color`'s positional constructor maps **(b, g, r, a)** in this build — verify stored colors via `(c.r, c.g, c.b)`, never by the struct print order (see K7).
+
+---
+
+## K. Known limits — the walls, documented for strangers
+
+A wall you know about is a tool: it tells the next agent where not to spend an hour. Each of these is measured, not rumored.
+
+### K1. PinCategory `"real"` from Python hard-crashes the editor
+- **Type:** known limit.
+- **The wall:** creating a Blueprint member variable with PinCategory `"real"` via Python `import_text` hard-crashes the editor (PythonScriptPlugin), every time — isolated Pass 8B (2026-12-13 10:42:51 PT) after two Pass 8 crashes (09:53, 10:09 PT) in scripts containing `"real"` vars. Int/bool vars are safe.
+- **Workarounds:** C3 (int-centimeter state) on stock builds; A1 (TreeBridge SafeAddVariable) as the real fix.
+- **Status:** PROVEN (wall + both workarounds).
+
+### K2. Synthetic keyboard input does not reach Windows desktop apps
+- **Type:** known limit.
+- **The wall:** SendKeys, clipboard-paste (Ctrl+V), and raw `keybd_event` all fail against Epic Launcher / Fab search fields **with foreground ownership verified** (GetForegroundWindow == target handle), and the Launcher's UIAutomation tree is empty (0 descendants) — no text can be typed into Launcher/Fab search boxes by a desktop agent in this setup. **Mouse input works fine** — navigation by clicking is fully viable (I1 ran on it).
+- **Consequence:** any workflow whose only route is "type in that search box" needs a human's 30 seconds or a different surface; mouse-navigable routes (library lists, already-open listings, category browsing) are unaffected. Rene's own typed search is what Pass 8C found waiting and used.
+- **Status:** PROVEN (wall).
+
+### K3. Python cannot author Blueprint graphs
+- **Type:** known limit.
+- **The wall:** `UEdGraph` / `UK2Node` are not exposed to Python — full stop (confirmed by the production-workflows research, TOOLING.md). Python can edit properties, CDOs, templates (B5), and assets; graph *wiring* goes through the Blueprint DSL (Section C, within its limits) or C++ (TreeBridge v2's graph-wiring verbs are the planned full unlock).
+- **Status:** PROVEN (wall).
+
+### K4. DSL Read fails on Blueprints with duplicate "EnhancedInputAction None" entries
+- **Type:** known limit.
+- **The wall:** a BP carrying duplicate null EnhancedInput action entries is unreadable to the Blueprint DSL (and pops a modal compile-error dialog on editor boot — the Pass 6 §6.5 freeze). The DSL route is closed on such a BP until the duplicates are cleaned in the editor UI.
+- **Workarounds:** B5 (template editing doesn't need DSL Read) and duplicating a healthy BP. TreeBridge `GetBlueprintSummary` (A3) is designed to be error-tolerant here.
+- **Status:** PROVEN (wall).
+
+### K5. Python property-exposure gaps (measured list)
+- **Type:** known limit.
+- **The wall:** a set of properties that exist in C++ but are not Python-exposed in this build, each discovered by a failed call: `HitResult` fields (use D1's parsing); `AActor.DataLayers` (protected — Data Layer *actor assignment* is blocked from Python; layer assets + instances can be created and persist, Pass 6); fog inscattering color; the SCS socket property on component templates (gun fit was done geometrically against the live socket world position instead — delta 0.0 cm, Pass 8); `World.spawn_actor_from_class` and GameplayStatics deferred spawn (absent); WorldSettings' override property is named `default_game_mode` (`game_mode_override` does not exist). Also a *behavior*, not a property: **PIE loads placed actors from their saved external packages — unsaved editor edits do not cross into PIE**, so an unsaved "fix" proofs as still-broken (Pass 8B project rule: save before every PIE proof).
+- **Status:** PROVEN (walls, each with its workaround where one exists).
+
+### K6. Synthetic input is unreliable in relaunched editor sessions
+- **Type:** known limit.
+- **The wall:** in editor sessions relaunched after a crash/kill, WidgetExecutor clicks stop firing buttons and InputToolset reports `bHasHandler False` in flows that worked in the original session (Pass 8 range-fix note; the relaunched editor showed no large focusable main window — the game viewport apparently never gains OS focus). Real-mouse play is unaffected; end-to-end flows proven in a healthy session stay proven.
+- **Workaround:** state-assert + capture verification (numeric read-backs, B1) instead of input-driven proofs in relaunched sessions; do input-heavy proofs in a fresh full session.
+- **Status:** PROVEN (wall, partially characterized).
+
+### K7. Python struct constructor traps — `Rotator` and `Color` positional order
+- **Type:** known limit / gotcha.
+- **The wall:** in this Python build, `unreal.Rotator(a, b, c)` positional args are **(roll, pitch, yaw)** — not (pitch, yaw, roll). Pass 3's first placements all passed yaw positionally and got random pitch (trees fallen, a house pitched −25° with roll 180°, a bridge buried at pitch 90°) before read-backs caught it. `unreal.Color` positional maps (b, g, r, a) (Pass 5).
+- **Rule:** keyword args only for Rotator (`unreal.Rotator(pitch=, yaw=, roll=)`), and **read back rotation/color after any placement** — the read-back is what caught both traps.
+- **Status:** PROVEN (gotchas).
+
+### L1. SubobjectData add-component SHUFFLES sibling templates (Pass 11)
+- **Type:** known limit / hazard.
+- **The wall:** adding a component to a BP via Python `add_new_subobject` can take over an existing sibling's SCS node slot: on BP_TreeHeroP11 the new head component inherited the GUN component's fitted relative transform (−25.6, −4.3, 89.6) while the gun was renamed (SkeletalMesh → SkeletalMesh1) and lost its mesh assignment + transform (reset to identity). Everything still compiled; the damage only showed in PIE captures (gun at the pawn's feet, head floating in the sky).
+- **Rule:** after ANY add_new_subobject on a BP with fitted siblings, re-census EVERY sibling template (mesh + relative transform) from a fresh spawn before saving. A pre-edit duplicate of the BP (BP_TreeHeroP11_BakP11) is what made the diagnosis one read instead of guesswork — duplicate before component surgery, always.
+- **Status:** PROVEN (hazard, with rule). TreeBridge A2 (C++ SCS add) does not have this failure mode — another reason it is the preferred route.
+
+### L2. City Sample head = ABP_Head, not the LeaderPose property (Pass 11)
+- **Type:** technique-recipe.
+- **Problem it kills:** a City Sample-style separate head mesh (SKM_PlayerFemale_Head, skeleton SK_Base_Head) does not follow the body when attached with only the component-level `leader_pose_component` property set — it renders at its own transform (floating head). The mechanism City Sample actually uses is the head's own AnimBP: **ABP_Head** (in Character/Player/Female/Rig), which copies the body pose inside the graph.
+- **Invoke:** head SkeletalMeshComponent on the character BP: skeletal_mesh = SKM_PlayerFemale_Head, anim_class = ABP_Head, relative transform (0,0,0), leader_pose_component = None.
+- **Proof:** Pass 11 PIE — head renders on the neck and follows the body (`proof/world-pass11/hero5_front.png`); head anim instance read back as ABP_Head_C in PIE. Hair is separate: GR_Hair_Player_Female groom + its SKM_PlayerFemale_Head binding asset exist in-project; not yet attached (follow-on).
+- **Status:** PROVEN.
+
+### L3. Gun refit on a new skeleton = socket transform in mesh-local space (Pass 11)
+- **Type:** technique-recipe.
+- **Problem it kills:** a weapon component fitted to one skeleton's hand (pass 8: Manny, delta 0.0 cm) sits offset on a different skeleton (SK_Base: 25.9 cm from hand_r; 107.9 cm after its template transform was lost in the L1 shuffle). There is no attach-socket property on the component template in this build (K5) — the fit is a relative transform.
+- **Invoke:** on a spawned instance, read `mesh.get_socket_transform('hand_r', RTS_COMPONENT)`; write that translation + rotation (`.rotator()` — the transform's rotation is a Quat) onto the gun template's `relative_location` / `relative_rotation`; compile + save; respawn and measure gun-to-socket distance.
+- **Proof:** Pass 11 — SK_Base hand_r local transform loc (−42.38, 13.4, 98.27), rot (62.03, 47.44, −56.94); respawn distance 0.0 cm; PIE distance 0.0 cm; capture shows the gun gripped in the right hand (`proof/world-pass11/hero5_front.png`).
+- **Status:** PROVEN.
+
+### L4. City Sample character textures need Virtual Textures ON (Pass 11) — CORRECTED in Pass 12: VT was NOT the gray-hero cause
+- **Type:** known limit / project setting.
+- **The wall (as recorded in Pass 11):** City Sample's character textures are virtual textures. CitySample's DefaultEngine.ini sets `r.VirtualTextures=True`; TreeWorld's config has no VT setting (off), so the imported City Sample hero renders flat/muted gray even with correct materials assigned.
+- **Pass 12 correction:** VT was enabled (DefaultEngine.ini + restart) and the hero rendered **pixel-identical gray** — VT is not the explanation. The real cause is L6 below (material compile failure from an incomplete closure copy). VT stays ON in TreeWorld (the content is authored for it), but do not cite it as the hero fix.
+- **Status:** SUPERSEDED by L6 (Pass 12).
+
+### L6. Closure copies must be dependency-complete or materials fail to compile and render default-gray (Pass 12)
+- **Type:** hazard + diagnostic recipe.
+- **The wall:** a robocopy closure that misses ANY package a material graph references — a material function, a graph-baked texture, a parameter-collection, a VT default texture — makes the material **fail to compile**, and UE silently renders the **default gray material** instead. The symptom (flat gray-brown character) looks like a texture/lighting problem and burned two passes (VT theory, atlas theory) before the log was read.
+- **Diagnosis (the recipe):** grep the editor log for `Failed to compile` — the AssetLog block names the base material, the platform, and the exact causes (`Missing Material Function`, `(Node TextureSample) Missing input texture`, `Param2D Found NULL`). Extract every `dependent package /Game/...` path from the session log for the full missing list. A .uasset's own dependency list can be read without an editor: ASCII strings of the binary contain every referenced `/Game/...` package path.
+- **The Pass 12 instance:** M_Crowd_BodySkin needed Crowd\VAT\MaterialFunctions\{GetFrame, UnpackBoneWeights} + Material\MaterialFunction\MF_CloseCameraFade + MPC_GlobalTextureControls + the Textures\*\_VT default set + Crowd\Character\Female\Textures\female_body_* + NormalWeight AO/bentNormal maps — none of which were in the original Character\Player + Crowd\Blueprints closure. Also note the base material's texture parameters default to NULL **by design** (City Sample feeds them at runtime): a static user must create an MI and bind them (MI_TreeHero_Body: Color_MAIN + Color_MainAtlas = BodyColorAtlas, AtlasSelector 0).
+- **Rule:** after ANY cross-project closure copy, restart the editor and require **zero `Failed to compile` lines** in the new log before trusting any capture. A copy is not done when the files match; it is done when the materials compile.
+- **Status:** PROVEN (Pass 12: zero compile failures post-fix; hero renders in authored color, proof/world-pass12/hero_front_fixed2.png).
+
+### L5. SaveGame round-trip — PROVEN via the in-game graph route (Pass 11 data layer; Pass 12 proof)
+- **Type:** technique-recipe.
+- **What works:** `BP_TreeSave` (parent USaveGame) at `/Game/Save/BP_TreeSave` with fields PosX/PosY/PosZ (float), TimeIdx/WeatherIdx (int), SlotLabel (string) — added via TreeBridge verb 1 with verified read-backs. The round-trip runs in the game's own graphs: **BP_TitlePC.TreeSaveNow(SlotIdx)** and **TreeLoadNow(SlotIdx)**, DSL-written (forms in C4). PIE proof (Pass 12): save at (1000,−9500,1250)/time 2/weather 0 → `Saved/SaveGames/TreeSlot0.sav` written (2,385 bytes) → pawn moved + time cycled to 4 + weather to 2 → load → **position restored exactly, time 2, weather 0**. The harness called the functions on the live PC instance from Python (H4).
+- **The wall (still true, now bypassed by design):** writing values onto a save-game INSTANCE from Python fails — `set_editor_property` refuses ("cannot be edited on instances": verb-1 variables carry no instance-edit flag, spec wall #5). The game's own BP graph code writing its variables at runtime is unaffected; this blocks only a Python test harness. Rule: **save/load logic lives in graphs, never in the Python harness.**
+- **Resume point:** wire the file-select widget (3 slots: New/Load/Delete+confirm via DeleteGameInSlot/DoesSaveGameExist) to TreeSaveNow/TreeLoadNow — the API is proven; only UMG construction remains. See also D10: the DayNight actor's WP cell streams, so time/weather restore is best-effort when its cell is unloaded.
+- **Status:** PROVEN (round-trip); widget wiring DESIGNED.
+
+### L7. City Sample's ABP_PlayerFemale_Body is a corrective layer, NOT a locomotion AnimBP (Pass 13)
+- **Type:** known limit + recipe.
+- **The wall:** ABP_PlayerFemale_Body's AnimGraph is `CopyPoseFromMesh (bUseAttachedParent) → collar ControlRig → pants PoseDrivers → Root` — no state machine, no sequence players. In City Sample it copies a leader mesh's pose and adds cloth correctives. Assigned directly to a character's body (as Pass 11 did), it outputs the **bind pose forever** — the visible "T-pose" defect Rene caught in Pass 13. The FP_* locomotion sequences exist as assets but nothing plays them.
+- **The fix (PROVEN, Pass 13):** build a plain locomotion ABP on the same skeleton (SK_Base): **ABP_TreeHeroine** — EventGraph mirrors ABP_Manny (cast GetOwningActor→Character; GroundSpeed = VSizeXY(CharacterMovement.Velocity); ShouldMove = GS > 3; float/bool vars via TreeBridge verb 1) + one state machine: Idle = FP_IdleBase, Walk = FP_Walk_F (GS ≤ 300), Jog = FP_Jog_F (GS > 300), crossfades 0.2–0.25. Assigned to BP_TreeHeroP11 + BP_NPCWalker_Fem. Bone telemetry + captures prove idle drift, walk stride, jog thresholds (proof/world-pass13/hero_idle_front.png, hero_idle_back.png). The collar/pants correctives are not in this chain — if they are ever wanted, add a leader-mesh layer instead of replacing the locomotion ABP.
+- **Status:** PROVEN (Pass 13).
+
+### L8. Anim tick option: ALWAYS_TICK_POSE alone leaves bone transforms stale — use ALWAYS_TICK_POSE_AND_REFRESH_BONES (Pass 13)
+- **Type:** hazard + recipe.
+- **The wall:** with VisibilityBasedAnimTickOption = ALWAYS_TICK_POSE, a character's capsule moves and its AnimBP variables update (GroundSpeed read 140), but component-space bone transforms sampled via get_socket_transform stay **bit-identical for seconds** — the character renders/samples as a frozen statue gliding. Measured on BP_NPCWalker_Fem: 8 s of identical bone values while the actor advanced 140 cm/s.
+- **The fix:** set the body component's `visibility_based_anim_tick_option` to **ALWAYS_TICK_POSE_AND_REFRESH_BONES** (template via the CDO route). The stride cycle appears in the very next sample (feet swinging ±40 fore/aft, lifting, arms counter-swinging). For a handful of hero/NPC characters the cost is irrelevant; Mass-scale crowds are where the cheaper options belong.
+- **Status:** PROVEN (Pass 13, live + baked into BP_TreeHeroP11 / BP_NPCWalker_Fem templates).
+
+### C5. AnimBlueprint DSL write scopes + ABP EventGraph dialect (Pass 13)
+- **Type:** technique-recipe.
+- **AnimGraph writes are per-scope:** scope `AnimGraph` accepts ONLY the single `(AnimGraph ...)` document ("scoped-write-not-single" error otherwise); each state machine is a separate Write with **scope = the machine's name** carrying the `(statemachine ...)` document. Reads with scope "" return all documents.
+- **SequencePlayer / state forms** (from ABP_Manny's read-back, reused verbatim): `(bind SequencePlayer_0 (`SequencePlayer` :`Sequence` /Game/Path/Anim.Anim))`, `(bind StateResult_0 (`StateResult` :`Result` SequencePlayer_0))`, transitions `(transition `From` `To` :`CrossfadeDuration` 0.2 (rule ...))`, rules read ABP vars as (`self.GroundSpeed`).
+- **ABP EventGraph** goes through the regular Blueprint DSL (scope `EventGraph`); the update event is `self.BlueprintUpdateAnimation` with `(params (DeltaTimeX :type "Float (single-precision)"))`. A cast result **cannot head an IsValid branch** as a bare local ("_pawn is not a reference") and `(if local ...)` demands a bool — instead **inline the cast as the target of the member read** (`(`Character.CharacterMovement` (cast `Character` (`self.GetOwningActor`)))`); the writer normalizes it into its own `_ascharacter` bind, exactly the ABP_Manny shape.
+- **Status:** PROVEN (Pass 13: ABP_TreeHeroine written, compiled, read back, live in PIE).
+
+### D11. Pre-load a far POI's WP cells with an always-loaded streaming-source anchor (Pass 13)
+- **Type:** technique-recipe.
+- **The wall:** at the title screen, World Partition streams around the pawn at spawn only — a cinematic shot (or any view) farther than the loading envelope shows **missing ground** even though the content is healthy. Measured: the attract tour's Crown shot flew over zero loaded landscape proxies (7 loaded, none within 25,000 cm of the camera), rendering a dark void + fogged far-terrain band — Rene's "you can see through the ground."
+- **The recipe:** a tiny Blueprint (parent Actor) with a **WorldPartitionStreamingSourceComponent** added via TreeBridge verb 2 (`/Script/Engine.WorldPartitionStreamingSourceComponent`). On the placed instance set the component's `shapes` to one `unreal.StreamingSourceShape` (radius 30000, `use_grid_loading_range` True) and — the critical step — set the ACTOR's `is_spatially_loaded` to **False** so the anchor itself is always resident (a spatially-loaded anchor unloads with its own cell and takes the source with it). Save the level. Effect measured at the Crown: title-state landscape proxies 7 → 13, both Crown cells resident before the tour arrives. Also pre-loads the area for gameplay approaches and MRQ renders.
+- **Status:** PROVEN (Pass 13: BP_TourStreamAnchor at /Game/World/Streaming, instance P13_StreamAnchor_Crown at (−18100, 24400, 6000)).
+
+### C6. Sequencer transform-key editing in place via scripting channels (Pass 13)
+- **Type:** technique-recipe.
+- **What works:** load the LevelSequence, walk `get_bindings()` → tracks (class name contains 'Transform') → sections → `get_all_channels()` (9 channels: Loc XYZ, Roll, Pitch, Yaw, Scale XYZ). Keys: `k.get_time().frame_number.value` gives the frame int; `k.set_value(float)` rewrites the key in place — no sequence rebuild, CameraCut bindings untouched. Binding display names come back as FText: `str(b.get_display_name())` before using one as a dict key ("Type cannot be hashed" otherwise). Save with EditorAssetLibrary.save_asset. Used to reframe two attract-tour shots (Crown + Forest) with the cuts intact.
+- **Status:** PROVEN (Pass 13: 24 + 8 keys rewritten across two edits, PIE-verified by captures).
+
+### K3. UMG traps: the 0×0 button, and the Border brush that needs a texture (Pass 13)
+- **Type:** trap-catalog.
+- **0×0 button:** a Button created (WidgetBlueprintEditorSubsystem) as a **direct VerticalBox child** arranged at **0×0** in the live game — its TextBlock child still painted (Slate doesn't clip), so it LOOKED fine in screenshots, but it had no hit area for the harness or a human ("SButton has no arranged size (0x0)" from the click executor; the ref was verified to be the game instance via SlateInspector GetUMGInfo refPath). Rebuilding the button identically did not help; **moving it into its own HorizontalBox row fixed arrangement, rendering, and clicking at once.** Working buttons in the same menu all lived in HorizontalBoxes. When a scripted button won't click, check its arranged size before its handler.
+- **Border brush:** a Border whose background brush has `resource_object = null` paints **nothing** regardless of draw type (IMAGE/BOX) or tint — Slate samples the texture. The shipped menu's own LoadPanel has the same null setup (its backdrop likewise never rendered). Fix on record: assign `/Engine/EngineResources/WhiteSquareTexture` + draw IMAGE + the dark tint; values read back in the asset. (In Pass 13 the panel backdrop STILL didn't paint in PIE after this — the remaining cause is unproven; an Image-widget backdrop is the named next attempt. The brush-needs-a-texture half is certain: null texture = no paint, ever.)
+- **API notes:** `remove_widget` / `toggle_widget_as_variable` take the **widget object** (info.widget), not the UMGWidgetInfo — passing the info raises a NativizeProperty TypeError. SlateInspector `GetUMGInfo` takes a flat `{"ref": ...}` (no request wrapper), unlike WidgetFinder Query / Executor Click which take `{"request": {...}}`.
+- **Status:** PROVEN (Pass 13, WBP_TitleMenu file-select panel).
+
+### K4. CanvasPanelSlot point-anchor semantics: (Right, Bottom) are the SIZE, not the far corner (Pass 13)
+- **Type:** trap-catalog.
+- **What the engine actually does here:** for a CanvasPanelSlot with point anchors (min == max), the arranged rect is position = anchor_point + (Offsets.Left, Offsets.Top) and **size = (Offsets.Right, Offsets.Bottom)** — Right/Bottom are NOT insets from a far corner. Three renders prove it: a marker given (Left −4, Top 74, Right 22, Bottom 100) painted as a 22×100 vertical bar; a map image given offsets (−460, −460, 460, 460) rendered 460×460 (half the intended 920); the same image at (−460, −460, **920, 920**) rendered the full centered 920×920. If a canvas widget renders at half size or as a stretched bar, check this first.
+- **Corollary:** a child you want auto-sized inside a canvas slot (e.g. a SizeBox with width/height overrides) needs the slot's `auto_size = True`; with explicit offsets (0,0,0,0) it arranges at 0×0 and the whole subtree vanishes silently.
+- **Status:** PROVEN (Pass 13, WBP_Map build + 3 PIE captures).
+
+### K5. BP DSL widget-graph dialect pack (Pass 13)
+- **Type:** technique-recipe.
+- **Proven forms:** widget creation node is the special palette node `` `|CreateWidget` `` (leading pipe), called as (`` `|CreateWidget` `` class:/Game/.../WBP_X.WBP_X_C :`OwningPlayer` `self`); `WidgetBlueprintLibrary.GetAllWidgetsOfClass` exposes ONLY the pins [WidgetClass, TopLevelOnly] in this DSL — passing :`WorldContextObject` is a schema error (the error text prints the real pin list; read it and adapt). `UserWidget.AddToViewport` is the add node (not Widget.AddToViewport). Struct arguments go as keyword values (:`InOffset` (make `Margin` ...)) — a positional struct after a :`self` keyword is a "positional-after-keyword" error; bind it to a local or keyword it. Struct field reads normalize to (.x expr) / (.y expr) — `(`_loc.X`)` fails; the multi-value bind (bind (_vx _vy _vz) (`KismetMathLibrary.BreakVector` _loc)) also works. A NEW function graph must exist before a (fn ...) write: `unreal.BlueprintEditorLibrary.add_function_graph(bp, 'Name')` from Python first ("no function graph named X exists — create the function first" otherwise). Key events delegate cleanly: (event `Key|Tab` (params (Key :type "Key Structure")) (:`Pressed` (`self.ToggleMap`))) — and because BP functions are callable from Python (snake_case), the function is the PIE-provable unit while the keypress itself stays unsynthesizable (K2).
+- **Tree-surgery order rule:** removing a widget that an existing graph references breaks the next compile ("Variable node Get Slot uses an invalid target... got purged"). Rewrite (or delete) the referencing graph BEFORE compiling after any widget removal/recreation.
+- **Status:** PROVEN (Pass 13, WBP_Map + BP_TitlePC ToggleMap/Tab, PIE-verified both toggle directions).
+
+### D12. Offline heightfield map bake beats a SceneCapture bake (Pass 13)
+- **Type:** technique-recipe.
+- **Recipe:** (1) load all World Partition cells in the EDITOR world first — fly the level camera over a grid of positions (z 30000, pitch −90, ~2.5 s dwell each) or traces silently miss unloaded cells; (2) trace a regular grid down (SystemLibrary.line_trace_single; read hits via hit.export_text() + ImpactPoint regex — HitResult properties are protected in this build); a 168×168 grid over the 100.8 km span hit 28,224/28,224; (3) render offline (PIL): hypsometric tint bands + hillshade from the grid gradient + road polylines + region labels baked in; (4) import as a texture and drive the player marker with the same world→pixel mapping used in the render (px = (x − minX)·size/span, py = (maxY − y)·size/span).
+- **Why not SceneCapture2D:** registry G4 — captures lag a frame and render foliage near-black; a baked map needs no live capture at all and the labels/roads are crisp. The heightfield is also ground truth that corrects assumptions: TreeWorld's lake is the basin at ≈ (4500, −23500) south of the hub, not the pond at (−3500, −12500) first assumed.
+- **Status:** PROVEN (Pass 13: /Game/World/UI/T_MapWorld 1500×1500; in-game capture proof/world-pass13/map_open6_view.png — marker on the Lakevale junction for a pawn at spawn).
+
+---
+
+## Registry maintenance
+
+- Pass 10 additions so far: B3, D7, I2 (geometry half), I1 (completion half), K2 cross-references — all marked in their entries.
+- Pass 11 additions: A2 → PROVEN (AddComponent verb, with the duplicate-guard None-return wart noted), L1 (SCS sibling shuffle hazard + census rule), L2 (ABP_Head mechanism), L3 (socket-local gun refit), L4 (Virtual Textures finding), L5 (SaveGame data layer + instance-write wall). Also confirmed in Pass 11: HitResult fields are unreadable as Python properties in this build — parse `hit.export_text()` for ImpactPoint (regex) — that is the working trace-grounding route (used for 38 bowl rocks + 130 district tufts); `set_actor_location` in this build takes at most 3 positional args (location, sweep, teleport).
+- Pass 12 additions: L4 CORRECTED (VT was not the gray-hero cause), L6 (closure-completeness rule for cross-project copies — verify zero 'Failed to compile' after restart), L5 → PROVEN via the graph route, C4 (DSL save/load dialect pack), D10 (WP systems actors are transient; editor pins don't hold in PIE), H4 (Python harness rules: snake_case BP calls, execute_python last-expression + no-sleep contract, EditorLevelLibrary camera statics, Message Log WM_CLOSE). Also: the recovery rule — a crash recovery is done only when the reporter is dismissed AND the desktop is screenshot-verified clean.
+- Every future pass: new tricks land here in the same stage they are proven, with proof paths. DESIGNED entries move to PROVEN only with a read-back or capture on record.
+- The future standalone repo (BRIDGE-PLUGIN-SPEC.md §d) takes this file as its manifest: entries marked PROVEN are the v1 documentation set; the Release notes fields are the pre-launch cleanup list.
