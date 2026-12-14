@@ -27,6 +27,14 @@ No new tools; no tool contracts changed.
   does not exist in the 5.9 Python bindings; the enum is
   `unreal.DrawDebugTrace`.
 
+### Registry sync (Pass 19)
+- `registry/` re-mirrored from upstream for the first time since v0.1.1:
+  72 → 98 entries (96 PROVEN / 1 DESIGNED / 1 SUPERSEDED, zero duplicate
+  ids). New since the last mirror: L19–L36 and L39–L46 (Passes 15–19 —
+  mode-build traps, MRQ pawn rule, mid-render detonation, graph-debris
+  cleanup, screen/media routes, the HLOD build limit L45, and the live
+  MCP shape record L46).
+
 ### Verified live (Pass 19, 2026-12-14)
 - `describe_editor_toolsets`: 144 toolsets enumerated; PythonScriptingTools
   described with schemas. `census_actors`: 38 loaded actors, matching the
