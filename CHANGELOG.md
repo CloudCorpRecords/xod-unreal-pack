@@ -5,6 +5,31 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.1.3] — 2026-12-14
+
+Registry sync (Passes 20–21): mirror upstream **L47–L50** (98 → 102 entries,
+100 PROVEN / 1 DESIGNED / 1 SUPERSEDED, no duplicate ids). No tool contracts
+changed; no version-worthy tool graduations this sync.
+
+### Registry sync (Pass 20)
+- **L47 (PROVEN):** HLOD builds fine via the WorldPartitionBuilder commandlet
+  — the `-SetupHLODs` step is what creates the actors; `-BuildHLODs` alone is
+  a silent no-op. Launch via a durable scheduled task, never as an SSH child.
+- **L48 (PROVEN):** closing the Message Log panel (and PIE-session panels
+  generally) via WidgetFinder/WidgetExecutor — query the SDockTab close
+  button by window title, click, re-query to verify.
+- **L49 (PROVEN):** PIE timing traps — the post-load slow-task window poisons
+  StartPIE and the widget finder; harness pacing fixes (probe retries,
+  widgetCount verification, pie_start waits for a clean ping + buffer), plus
+  the mirror-drift lesson (never overwrite the live harness with a stale
+  mirror).
+- **L50 (PROVEN, verdict):** a filesystem closure copy is NOT a
+  dependency-complete migration — City Sample's Small_City arrived with
+  static_mesh = null on every BLDG ISM (buildings neither render nor collide;
+  visible towers were HLOD stand-ins). Pass 21 closed it with a two-wave
+  AssetRegistry dependency closure copy (6,075 files / 9.98 GB): census
+  1,566/1,566 meshes non-null, zero "Failed to compile" after restart.
+
 ## [0.1.2] — 2026-12-14
 
 Live-fire release: SYNC-GAPS **G4 closed** by the game lane (Pass 19) —
