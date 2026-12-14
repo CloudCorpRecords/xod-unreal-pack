@@ -225,3 +225,36 @@ were proven upstream in Pass 14; their shared run_py path is the one
 bug 1 fixed, and their tuple handling is covered by the local contract
 tests. A live verb call through the pack server is the natural next
 proving step, on a scratch Blueprint.
+
+## Game-lane verification — Pass 20, 2026-12-14 (TreeBridge verbs live through the pack server)
+
+The step named at the end of the Pass 19 section is done: the two TreeBridge
+verb tools were exercised **live, through the pack MCP server** (v0.1.2 code,
+run from the VM over an SSH local-forward to the editor's loopback MCP port),
+against a scratch Blueprint only (`/Game/Scratch/BP_P20VerbScratch`, parent
+Actor, created and deleted via the helpers' direct client — the pack has no
+create/delete tool; every verb call and read-back below went through the pack
+server session). Editor: TreeWorld, UE 5.9.0-61469031, TreeBridge loaded.
+
+| Pack tool | Live verdict | Evidence |
+|---|---|---|
+| `treebridge_add_variable` (int) | PASS | ok:true, verifiedType IntProperty = expected; report "verified=true bp_status=3" |
+| `treebridge_add_variable` (float) | PASS | ok:true, verifiedType FloatProperty — the operation whose raw-Python route hard-crashes this build (registry A1) |
+| `treebridge_add_variable` (bool) | PASS | ok:true, verifiedType BoolProperty |
+| `treebridge_add_variable` (duplicate name) | PASS (correct failure) | ok:false, report "FAIL: AddMemberVariable returned false for 'P20TestInt'" — the FAIL report reaches the caller (the Pass 14 wart fix holds end-to-end through the pack) |
+| `treebridge_add_variable` (type "vector") | PASS (correct refusal) | ok:false, error "unsupported_type" (pack-side guard, matches the tool's documented v0.1 scope) |
+| `treebridge_add_component` (root StaticMeshComponent) | PASS | ok:true, constructsInSpawn:true, node_verified=true |
+| `treebridge_add_component` (child SceneComponent under it) | PASS | ok:true, constructsInSpawn:true |
+| `treebridge_add_component` (duplicate name) | PASS (correct failure) | ok:false, report "FAIL: component 'P20TestMesh' already exists in this Blueprint", constructsInSpawn:false |
+
+Teardown: scratch Blueprint deleted through the helpers' client and verified
+absent (`does_asset_exist` false). **No pack bugs found; no code changed; no
+version bump.** One cosmetic note, not a defect: on the duplicate-variable
+failure the result's `verifiedType` still reports the pre-existing variable's
+type (the read-back is honest — the variable does exist — and `ok` is false
+with the FAIL report attached, so the contract holds).
+
+With this, every implemented pack tool has now been exercised live against a
+real editor: read-back tools in Pass 19 (G4), the two Blueprint-editing verbs
+here. Remaining stubs (verbs 3–15) stay DESIGNED until built and proven on the
+proving ground, per the iteration protocol.
