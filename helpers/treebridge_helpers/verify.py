@@ -100,7 +100,7 @@ else:
     base_z = origin.z - extent.z
     start = unreal.Vector(loc.x, loc.y, base_z + 500.0)
     end = unreal.Vector(loc.x, loc.y, base_z - 5000.0)
-    hit = unreal.SystemLibrary.line_trace_single(world, start, end, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [actor], unreal.EDrawDebugTrace.NONE, True)
+    hit = unreal.SystemLibrary.line_trace_single(world, start, end, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [actor], unreal.DrawDebugTrace.NONE, True)
     # HitResult fields are protected in this build (registry K5/D1):
     # parse BlockingHit + ImpactPoint from export_text, the Pass 11 proven route.
     txt = hit.export_text() if hasattr(hit, "export_text") else str(hit)

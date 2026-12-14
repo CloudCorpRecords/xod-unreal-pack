@@ -238,8 +238,63 @@ def test_server_verbs():
     check("verb2 failure carries report", r["ok"] is False and r["constructsInSpawn"] is False and "already exists" in (r["report"] or ""), json.dumps(r))
 
 
+def test_run_py_return_value_shape():
+    # G4 live-verified (UE 5.9, 2026-12-14): execute_python's unwrapped
+    # result carries the script return under "returnValue" (a JSON string),
+    # NOT "value". run_py must parse it, or every consumer gets the raw
+    # envelope back and silently breaks.
+    class RVClient(FakeClient):
+        def call_tool(self, toolset, tool, args):
+            self.calls.append((toolset, tool, args))
+            return {"returnValue": json.dumps({"echo": "live"})}
+
+    ed = Editor(RVClient())
+    out = ed.run_py("json.dumps({'echo': 'live'})")
+    check("run_py parses returnValue envelope", out == {"echo": "live"}, json.dumps(out))
+
+
+def test_describe_shapes():
+    # G4 live-verified meta-tool shapes (UE 5.9): list_toolsets {} returns
+    # PLAIN TEXT bullets; describe_toolsets {toolset_names, include_schemas}
+    # returns {"toolsets": {name: {..., "tools": [...]}}}.
+    client = UEClient("http://127.0.0.1:1/mcp")
+
+    def fake_rpc_factory(responses):
+        def fake_rpc(method, params=None):
+            name = (params or {}).get("name")
+            return responses[name]
+        return fake_rpc
+
+    list_env = {"result": {"content": [{"type": "text", "text":
+        "- editor_toolset.toolsets.python_scripting.PythonScriptingTools: Runs Python\n"
+        "- EditorToolset.EditorAppToolset: Editor app\n"}]}}
+    desc_env = {"result": {"content": [{"type": "text", "text": json.dumps(
+        {"toolsets": {"TS.One": {"name": "TS.One", "tools": [{"name": "execute_python"}]}}})}]}}
+    client.rpc = fake_rpc_factory({"list_toolsets": list_env, "describe_toolsets": desc_env})
+    out = client.describe_toolsets()
+    check("describe_toolsets parses list_toolsets text",
+          out.get("count") == 2 and "EditorToolset.EditorAppToolset" in out.get("toolsets", []),
+          json.dumps(out))
+    out = client.describe_tools("TS.One")
+    check("describe_tools unwraps per-toolset entry",
+          out.get("name") == "TS.One" and out.get("tools", [{}])[0].get("name") == "execute_python",
+          json.dumps(out))
+
+
+def test_grounded_snippet_enum_name():
+    # G4 live-verified (UE 5.9): the Python bindings expose the trace-debug
+    # enum as unreal.DrawDebugTrace; unreal.EDrawDebugTrace does not exist
+    # and the snippet died on it live. Guard the spelling.
+    from treebridge_helpers.verify import _GROUNDED_SNIPPET
+    check("grounded snippet uses DrawDebugTrace", "unreal.DrawDebugTrace.NONE" in _GROUNDED_SNIPPET)
+    check("grounded snippet has no EDrawDebugTrace", "EDrawDebugTrace" not in _GROUNDED_SNIPPET)
+
+
 def main() -> int:
     test_run_py_shape()
+    test_run_py_return_value_shape()
+    test_grounded_snippet_enum_name()
+    test_describe_shapes()
     test_capture_shape()
     test_transport()
     test_server_verbs()

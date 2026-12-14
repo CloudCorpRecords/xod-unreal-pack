@@ -87,6 +87,19 @@ class Editor:
         result = self.client.call_tool(
             toolset, tool, {"script": {"content": code, "language": "Python"}}
         )
+        if "returnValue" in result:
+            # The live UE 5.9 server's execute_python result envelope carries
+            # the script's return under "returnValue" (a JSON string) — the
+            # shape the proving-ground original (mcp.py/p9_lib.py) reads.
+            # G4 live test, 2026-12-14: without this branch the envelope was
+            # returned unparsed and every run_py consumer silently broke.
+            v = result["returnValue"]
+            if isinstance(v, str):
+                try:
+                    return json.loads(v)
+                except json.JSONDecodeError:
+                    return {"raw_text": v}
+            return v if isinstance(v, dict) else {"value": v}
         if "value" in result:
             v = result["value"]
             if isinstance(v, str):

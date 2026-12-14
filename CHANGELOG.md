@@ -5,6 +5,37 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.1.2] — 2026-12-14
+
+Live-fire release: SYNC-GAPS **G4 closed** by the game lane (Pass 19) —
+the pack's MCP server ran end-to-end against the live TreeWorld editor
+(UE 5.9 + TreeBridge). The run caught three helper bugs that no local
+test could see; all three are fixed here, each with a contract test.
+No new tools; no tool contracts changed.
+
+### Fixed
+- **`Editor.run_py` result parsing (helpers):** UE 5.9's `execute_python`
+  returns the script's value under `returnValue` (JSON string); run_py
+  only recognized a `value` key and returned the raw envelope unparsed,
+  silently breaking every run_py consumer against a real editor.
+- **Discovery wrappers (helpers):** `describe_toolsets()` now enumerates
+  via the server's `list_toolsets` meta-tool (plain-text bullets; names
+  parsed), and `describe_tools(name)` describes via
+  `describe_toolsets {toolset_names, include_schemas}` — the v0.1.1
+  wrappers called meta-tools with shapes the real server rejects.
+- **`verify_actor_grounded` snippet (helpers):** `unreal.EDrawDebugTrace`
+  does not exist in the 5.9 Python bindings; the enum is
+  `unreal.DrawDebugTrace`.
+
+### Verified live (Pass 19, 2026-12-14)
+- `describe_editor_toolsets`: 144 toolsets enumerated; PythonScriptingTools
+  described with schemas. `census_actors`: 38 loaded actors, matching the
+  proving-ground census. `verify_actor_grounded`: PlayerStart_Spawn
+  ground gap measured at 62.62 cm. `scan_compile_log`: live editor log,
+  0 material-compile failures. Full record: docs/SYNC-GAPS.md (Pass 19
+  section). Local suites still green: test_contracts_local (incl. the
+  three new G4 checks), test_helpers_local, smoke_mcp.
+
 ## [0.1.1] — 2026-12-13
 
 Fix release: the Pass 14 sync findings from the proving ground, applied

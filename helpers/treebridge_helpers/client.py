@@ -160,13 +160,39 @@ class UEClient:
     # PACK-ONLY wrappers: the original's discovery surface is mcp.py's CLI
     # `tools` command (writing tools.json); these method wrappers are the
     # pack's own shape for the same describe calls (G3 diff, item 5).
+    # LIVE-VERIFIED shapes (G4, UE 5.9, 2026-12-14): the server's meta-tools
+    # are list_toolsets {} -> PLAIN TEXT bullet list ("- Name: description"),
+    # describe_toolsets {toolset_names: [..], include_schemas} -> JSON
+    # {"toolsets": {name: {name, version, description, tools: [...]}}}, and
+    # describe_tools {tool_names: [..]} describes TOOLS by full name — it is
+    # NOT a per-toolset listing. The v0.1.1 wrappers guessed the pre-release
+    # shapes (describe_toolsets {} / describe_tools {toolset_name}) and both
+    # errored against the real server; the wrappers below are the fix.
     def describe_toolsets(self) -> dict:
-        result = self._meta_call("describe_toolsets", {})
-        return _unwrap_tool_result(result)
+        """Enumerate the toolsets this editor build exposes (names only)."""
+        result = self._meta_call("list_toolsets", {})
+        unwrapped = _unwrap_tool_result(result)
+        text = unwrapped.get("raw_text") if isinstance(unwrapped, dict) else None
+        if text:
+            names = [
+                line[2:].split(":", 1)[0].strip()
+                for line in text.splitlines()
+                if line.startswith("- ")
+            ]
+            return {"toolsets": names, "count": len(names)}
+        return unwrapped
 
     def describe_tools(self, toolset_name: str) -> dict:
-        result = self._meta_call("describe_tools", {"toolset_name": toolset_name})
-        return _unwrap_tool_result(result)
+        """Describe one toolset: its tools, with schemas (live-verified shape)."""
+        result = self._meta_call(
+            "describe_toolsets",
+            {"toolset_names": [toolset_name], "include_schemas": True},
+        )
+        unwrapped = _unwrap_tool_result(result)
+        toolsets = unwrapped.get("toolsets") if isinstance(unwrapped, dict) else None
+        if isinstance(toolsets, dict) and toolset_name in toolsets:
+            return toolsets[toolset_name]
+        return unwrapped
 
     def _meta_call(self, name: str, arguments: dict) -> dict:
         envelope = self.rpc("tools/call", {"name": name, "arguments": arguments})
