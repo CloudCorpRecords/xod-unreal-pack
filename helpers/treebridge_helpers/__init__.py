@@ -1,13 +1,16 @@
 """treebridge_helpers — verified Python helpers for driving Unreal Editor via its MCP server.
 
-Clean-room packaging of the helper library seeded as `p9_lib.py` / `mcp.py` on the
+Packaging of the helper library seeded as `p9_lib.py` / `mcp.py` on the
 TreeWorld proving ground (registry entries B1/B2 in TOOLS-REGISTRY.md). Every helper
 reads back and asserts: the dominant agent failure mode in this stack is silent
 success, so a helper that cannot verify its work raises instead of returning a shrug.
 
-SYNC GAP: the original p9_lib.py / mcp.py live only on the Razer
-(C:\\Users\\cloud\\tree-ue\\). This package is rebuilt from the behavior recorded in
-the registry; a diff against the originals is an open sync item (see docs/SYNC-GAPS.md).
+SYNC STATUS: the originals (Razer, C:\\Users\\cloud\\tree-ue\\) were diffed against
+this package in Pass 14 (docs/SYNC-GAPS.md G3) and the material differences are
+corrected as of pack 0.1.1: run_py/capture argument shapes match the originals,
+the transport layer mirrors mcp.py's never-raises envelope contract (the pack's
+one deliberate divergence — raising at the semantic layer — is documented in
+client.py), and pack-only code (verify.py, describe wrappers) is marked as such.
 """
 
 from .client import UEClient, UEClientError
@@ -23,4 +26,4 @@ __all__ = [
     "heightmap_census",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

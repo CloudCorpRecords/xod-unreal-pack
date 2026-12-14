@@ -10,7 +10,7 @@ hours.
 Born on the TreeWorld proving ground (UE 5.9), where every single piece
 exists because something real broke first. The full evidence — captures,
 read-backs, measurements — lives in the registry: `registry/TOOLS-REGISTRY.md`
-(63 entries at v0.1.0). If it isn't in the registry, it doesn't ship.
+(72 entries at v0.1.1). If it isn't in the registry, it doesn't ship.
 
 ## Why this exists
 
@@ -32,7 +32,7 @@ the read-back values used for the assert; errors are
 
 | Piece | Where | What |
 |---|---|---|
-| **TreeBridge plugin** | `plugin/TreeBridge/` | C++ editor plugin: 15 verbs (spec: upstream `BRIDGE-PLUGIN-SPEC.md`). Verbs 1–2 PROVEN (`SafeAddVariable`, `AddComponent`); 3–15 DESIGNED. **Source sync from the proving ground is pending** — see `plugin/TreeBridge/SYNC-NEEDED.md`. |
+| **TreeBridge plugin** | `plugin/TreeBridge/` | C++ editor plugin: 15 verbs (spec: upstream `BRIDGE-PLUGIN-SPEC.md`). Verbs 1–2 PROVEN (`AddVariableToBlueprint`, `AddComponentToBlueprint` — both `void` + out-param tuple returns, Pass 14); 3–15 DESIGNED. **Source synced from the proving ground in Pass 14** (docs/SYNC-GAPS.md G1). |
 | **MCP server** | `mcp-server/` | `xod-unreal-mcp` (stdio). 20 tools: the 2 proven verbs + 4 helper checks implemented; the remaining verbs stubbed with their spec signatures and honest `not_implemented` answers. |
 | **Helper library** | `helpers/` | `treebridge-helpers` (Python): raw editor-MCP client, in-editor Python facade, verification helpers (grounded check, actor census, compile-log scan, heightmap census). |
 | **Recipes** | `recipes/` | The techniques, written for strangers: DSL cheat-sheet, placement/physics/streaming, characters, world systems, PCG + terrain, verification + filming. |
@@ -41,7 +41,7 @@ the read-back values used for the assert; errors are
 
 ## Install (into your UE 5.9 project)
 
-1. **Plugin:** once synced (see SYNC-NEEDED), copy `plugin/TreeBridge/` into
+1. **Plugin:** copy `plugin/TreeBridge/` into
    your project's `Plugins/TreeBridge/`, enable it in the `.uproject`,
    restart the editor. (Builds from source via RunUAT BuildPlugin if no
    prebuilt binaries match your platform — registry A4.)

@@ -5,6 +5,64 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.1.1] — 2026-12-13
+
+Fix release: the Pass 14 sync findings from the proving ground, applied
+(SYNC-GAPS G1/G2/G3). No new tools; the shipped ones now match reality.
+
+### Added
+- **TreeBridge plugin source** (`plugin/TreeBridge/`, SYNC-GAPS G1): the
+  fixed C++ source, copied from the proving ground by the game lane
+  (uplugin + Build.cs + Public/Private source; SYNC-NEEDED.md removed).
+  Both proven verbs were re-shaped in C++ to `void` + out-params (see
+  Fixed) — this repo's copy IS that fixed source.
+
+### Fixed
+- **Verb tuple contract (A1/A2, the Pass 14 wart fix):** UE's Python glue
+  drops out-params on bool returns, so a verb FAIL used to reach Python as
+  `None` and its report was lost. The plugin verbs now return tuples on
+  every path — verb 1 `(ok, report)`, verb 2
+  `(ok, constructs_in_spawn, report)` — and `server.py` unpacks exactly
+  that; failure reports (e.g. the duplicate-name guard) now surface in the
+  tool result's `report` field.
+- **Verb 1 symbol (G2):** `TB_ADD_VARIABLE_FN` was `safe_add_variable`,
+  which does not exist. It is `add_variable_to_blueprint`, confirmed by
+  live-editor probe; verb 1 would have failed against a real editor.
+  Verb 1's read-back now uses the plugin's own `get_variable_type`.
+- **Helper shapes (G3), corrected to the proving-ground originals:**
+  `run_py` calls `PythonScriptingTools.execute_python` with
+  `{"script": {"content", "language": "Python"}}` (was a discovered tool
+  with `{"code": ...}`); `capture` sends `{}` and decodes the inline
+  base64 image itself, returning `{saved, bytes}` (was an `outputPath`
+  argument that produced no file); `UEClient` SSE parsing handles every
+  `data:` line (single event, or `{"events": [...]}`).
+- **Error contract (G3):** `UEClient.rpc()` now mirrors `mcp.py` — it
+  returns the full envelope and never raises; HTTP failures are
+  `{"http_error": ...}` and empty bodies `{"empty": True}` dicts. The
+  pack's one deliberate divergence is documented in `client.py`: the
+  semantic layer (`call_tool` / describe wrappers) converts those
+  sentinels into `UEClientError`, so a forgotten check can't read as a
+  silent success. Pack-only code (`verify.py` local helpers, describe
+  wrappers) is now marked PACK-ONLY in its docs.
+
+### Registry sync
+- `registry/TOOLS-REGISTRY.md` re-mirrored from upstream and
+  `registry.json` regenerated: **72 entries** (70 PROVEN, 1 DESIGNED,
+  1 SUPERSEDED). The Pass 13 id collisions are resolved upstream
+  (K3→L9, K4→L10, K5→L11, K6→L12; SYNC-GAPS G7) — `registry.json` flags
+  **zero** duplicate ids. Upstream also fixed A3 (G6) and revved
+  BRIDGE-PLUGIN-SPEC.md to v0.2 (G5) in the same pass.
+
+### Tests
+- New `tests/test_contracts_local.py` (20 checks): run_py/capture argument
+  shapes, the rpc envelope + SSE contracts against a stub HTTP server, and
+  the server-side tuple handling incl. both verbs' failure paths.
+  `tests/smoke_mcp.py` and `tests/test_helpers_local.py` still pass.
+
+### Known limitations at this version
+- SYNC-GAPS G4 stays open by design: editor-backed tools still await a
+  live-editor end-to-end run of the pack server (a proving-ground task).
+
 ## [0.1.0] — 2026-12-13
 
 Initial packaging from the TreeWorld proving ground (passes 1–13).

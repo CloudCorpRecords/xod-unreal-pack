@@ -8,7 +8,14 @@ A stdio MCP server exposing the Xod Unreal Pack to any MCP-capable agent
 carrying the read-back values used for the assert. Errors are
 `{ok:false, error, context}`. No tool returns a bare "success".
 
-## Tools (v0.1.0)
+## Tools (v0.1.1)
+
+The two TreeBridge verbs use the plugin's tuple contract (Pass 14): the C++
+verbs are `void` + out-params because UE's Python glue drops out-params on
+bool returns. Verb 1 (`add_variable_to_blueprint`) returns `(ok, report)`;
+verb 2 (`add_component_to_blueprint`) returns
+`(ok, constructs_in_spawn, report)` on EVERY path, failures included — a
+failure report always reaches the caller.
 
 Implemented (full logic; editor-backed ones need a live UE 5.9 editor with
 the TreeBridge plugin loaded and its MCP server enabled):

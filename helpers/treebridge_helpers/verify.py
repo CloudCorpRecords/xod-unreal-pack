@@ -3,6 +3,11 @@
 Editor-side helpers build Python snippets from routes PROVEN on the TreeWorld
 proving ground (registry ids in each docstring). Local helpers (compile-log
 scan, heightmap census) run anywhere and are unit-tested in tests/.
+
+PACK-ONLY: `compile_log_scan` and `heightmap_census` have NO counterpart in
+the proving-ground originals (p9_lib.py has no such functions) — they are
+clean-room implementations of the registry recipes (L6 / D8), written for
+this pack. Confirmed by the Pass 14 G3 diff; see docs/SYNC-GAPS.md.
 """
 from __future__ import annotations
 
@@ -17,7 +22,7 @@ from .editor import Editor
 # ---------------------------------------------------------------------------
 
 def compile_log_scan(log_path: str) -> dict:
-    """Scan an editor log for material compile failures (registry L6).
+    """Scan an editor log for material compile failures (registry L6). PACK-ONLY.
 
     A cross-project asset copy is not done when file counts match — it is done
     when the new session's log has ZERO 'Failed to compile' lines. A failed
@@ -43,7 +48,7 @@ def find_latest_editor_log(project_dir: str) -> str | None:
 
 
 def heightmap_census(heights: list[list[float]], threshold_m: float = 4.0) -> dict:
-    """Adjacent-sample cliff census for generated heightmaps (registry D8).
+    """Adjacent-sample cliff census for generated heightmaps (registry D8). PACK-ONLY.
 
     Sampled values can all look sane while a hard mask edge bakes a cliff into
     the terrain (TreeWorld pass 1: max step 166.5 m, 701 steps > 4 m; healthy

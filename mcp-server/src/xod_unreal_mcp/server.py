@@ -20,6 +20,13 @@ Tool status (kept honest, per-tool):
   {ok:false, error:"not_implemented", status:"DESIGNED", ...} until the verb
   is built and proven on the proving ground (registry-driven, see
   docs/ITERATION-PROTOCOL.md).
+
+TreeBridge tuple contract (Pass 14, registry A1/A2): both plugin verbs are
+`void` + out-params in C++ because UE's Python glue drops out-params on bool
+returns. Verb 1 returns (ok, report); verb 2 returns
+(ok, constructs_in_spawn, report) — on EVERY path, failures included, so a
+FAIL report always reaches the caller. The tool bodies below unpack exactly
+that.
 """
 from __future__ import annotations
 
@@ -39,18 +46,18 @@ from mcp.server.stdio import stdio_server
 UE_MCP_URL = os.environ.get("UE_MCP_URL", "http://127.0.0.1:8123/mcp")
 UE_MCP_TIMEOUT = float(os.environ.get("UE_MCP_TIMEOUT", "120"))
 
-# In-editor Python entry points of the TreeBridge plugin library.
-# add_component_to_blueprint is the exact symbol recorded in registry A2.
-# safe_add_variable is the A1 verb's expected Python name — UNCONFIRMED against
-# the plugin source (which lives on the proving-ground machine); see
-# docs/SYNC-GAPS.md item G2 before relying on it.
+# In-editor Python entry points of the TreeBridge plugin library
+# (unreal.TreeBridgeLibrary.*). All three confirmed against the plugin source
+# and by live-editor probe in Pass 14 (docs/SYNC-GAPS.md G2 — the earlier
+# "safe_add_variable" guess for verb 1 does not exist).
 TB_ADD_COMPONENT_FN = "add_component_to_blueprint"
-TB_ADD_VARIABLE_FN = "safe_add_variable"
+TB_ADD_VARIABLE_FN = "add_variable_to_blueprint"
+TB_GET_VARIABLE_TYPE_FN = "get_variable_type"
 
 def _make_server() -> Server:
     return Server(
         "xod-unreal-mcp",
-        version="0.1.0",
+        version="0.1.1",
         on_list_tools=_on_list_tools,
         on_call_tool=_on_call_tool,
     )
@@ -113,11 +120,11 @@ def tool_add_variable(args: dict) -> dict:
 import json, unreal
 bp = unreal.load_asset({bp!r})
 res = unreal.TreeBridgeLibrary.{TB_ADD_VARIABLE_FN}(bp, {name!r}, {vtype!r})
-ok = bool(res[0]) if isinstance(res, (list, tuple)) else bool(res.get("ok", False))
-gen = bp.generated_class()
-prop = gen.find_property_by_name({name!r}) if gen else None
-verified_type = prop.get_class().get_name() if prop else None
-json.dumps({{"verb_ok": ok, "verified_type": verified_type}})
+# Tuple contract (Pass 14): the verb is void + out-params in C++, so Python
+# receives (ok, report) on EVERY path, failures included.
+ok, report = bool(res[0]), res[1]
+verified_type = unreal.TreeBridgeLibrary.{TB_GET_VARIABLE_TYPE_FN}(bp, {name!r}) or None
+json.dumps({{"verb_ok": ok, "report": report, "verified_type": verified_type}})
 """
         out = ed.run_py(code)
         expected = _TYPE_TO_PROPERTY[vtype]
@@ -128,7 +135,8 @@ json.dumps({{"verb_ok": ok, "verified_type": verified_type}})
             "variable": name,
             "verifiedType": out.get("verified_type"),
             "expectedType": expected,
-            "note": "Independent read-back of the compiled class, per the pack contract (registry A1).",
+            "report": out.get("report"),
+            "note": "verifiedType comes from the plugin's own get_variable_type read-back of the compiled class, per the pack contract (registry A1).",
         }
 
     return _guard(body)
@@ -146,18 +154,20 @@ def tool_add_component(args: dict) -> dict:
 import json, unreal
 bp = unreal.load_asset({bp!r})
 res = unreal.TreeBridgeLibrary.{TB_ADD_COMPONENT_FN}(bp, {comp_class!r}, {name!r}, {parent!r})
-ok = bool(res[0]); report = res[1] if len(res) > 1 else {{}}
-json.dumps({{"verb_ok": ok, "report": report if isinstance(report, dict) else str(report)}})
+# Tuple contract (Pass 14): the verb is void + out-params in C++, so Python
+# receives (ok, constructs_in_spawn, report) on EVERY path, failures
+# included — the duplicate-name guard's FAIL report arrives here, not None.
+ok, constructs, report = bool(res[0]), bool(res[1]), res[2]
+json.dumps({{"verb_ok": ok, "constructs_in_spawn": constructs, "report": report}})
 """
         out = ed.run_py(code)
-        report = out.get("report") or {}
-        constructs = report.get("constructs_in_spawn", report.get("constructsInSpawn"))
+        constructs = out.get("constructs_in_spawn")
         return {
             "ok": bool(out.get("verb_ok")) and constructs is True,
             "blueprint": bp,
             "component": name,
             "constructsInSpawn": constructs,
-            "report": report,
+            "report": out.get("report"),
             "note": "Construct-verify is the point of this verb (registry A2): an add that compiles but does not construct is a failure.",
         }
 
