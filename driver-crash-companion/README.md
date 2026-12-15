@@ -14,6 +14,11 @@ Contents:
 - [MITIGATION-CHECKLIST.md](MITIGATION-CHECKLIST.md) — what actually reduces
   recurrence: stay on 617.42, chunk heavy work, cap the idle viewport, watch
   the temperature band. Each item labeled proven vs untested.
+- [CRASH-BELL.md](CRASH-BELL.md) — TreeCrashBell: an event-triggered
+  evidence snapshot (Task Scheduler on nvlddmkm Event 153), the detection
+  mechanism that is NOT a watchdog — it only rings. Ships with
+  `crash-bell.ps1` + `TreeCrashBell.xml` so it is rebuildable on a new
+  machine (registry L93).
 - [RECOVERY-RUNBOOK.md](RECOVERY-RUNBOOK.md) — the recovery route that works
   when the editor dies: modal dismissal, relaunch route, and the closing
   rule — *a recovery is not done until the crash reporter is dismissed AND

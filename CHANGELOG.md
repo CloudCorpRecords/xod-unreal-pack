@@ -5,6 +5,43 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.3.0] — 2026-12-15
+
+Pass 32 sync: one new registry entry plus a new shipped recipe — the crash
+bell (MINOR per the versioning rules: a new recipe/tool lands).
+
+### Registry — L93 (PROVEN, Pass 32)
+- **L93** — TreeCrashBell: crash DETECTION without a watchdog. A named-keeper
+  Task Scheduler task triggered by the crash event itself (System /
+  nvlddmkm / Event 153 — verified as the event that really fired in the
+  2026-12-15 07:56:55 PT GPU crash — plus Application Error 1000
+  XPath-filtered to UnrealEditor.exe, which did not fire that day and is
+  registered for process-fault crashes only). One hidden PowerShell run
+  snapshots evidence (newest .nv-gpudmp + crash folder, editor process
+  state, nvidia-smi line, full desktop screenshot) into
+  crash-reports\<timestamp>\ + one bell.log line, then exits. It never
+  clicks, kills, relaunches, or shows a window; lanes read bell.log at step
+  boundaries. Proven live via a temporary eventcreate test trigger (real
+  report + looked-at screenshot, LastTaskResult 0), then the test trigger
+  was removed and the exported XML read back with only the two real
+  triggers.
+
+### Added — driver-crash-companion
+- `CRASH-BELL.md` (the bell-not-watchdog design + rebuild steps),
+  `crash-bell.ps1`, and `TreeCrashBell.xml` (the registerable task
+  definition) ship in the companion folder; its README indexes them.
+
+### Also recorded upstream this pass (registry evidence, no pack code change)
+- Pass 32 item 1: harness cycle 17/17 PASS (the twice-owed cycle).
+- Pass 32 item 2: the player loop (§14) built + proven on BP_TreeHero2 —
+  including the AnimBP cast rule (the player pawn must be a true
+  FPS_Character subclass; a non-subclass pawn cost 10,215 Blueprint Runtime
+  Errors in one session before the rebuild, 0 after).
+- The 2026-12-15 07:56:55 PT GPU crash data point for the 617.42 record:
+  DXGI_ERROR_DEVICE_HUNG, VRAM 5,420.40 MB of 15,405 MB at fault (fault
+  class, not exhaustion), ~2.8 min into a PIE proof session, editor pid
+  152048 at 4,769 s of life; recovery completed with zero pass-32 work lost.
+
 ## [0.2.5] — 2026-12-15
 
 Pass 31 registry sync: five new entries (registry only — no code changes).
