@@ -5,6 +5,33 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.3] — 2026-12-15
+
+Pass 30 registry sync: five new entries from Pass 29 (registry only —
+no code changes).
+
+### Registry — L82–L86 (all PROVEN, Pass 29)
+- L82: ground height from Python — the 5.9 trace class is
+  `unreal.SystemLibrary`, its traces return a bool only (HitResult
+  fields unreadable), so ground Z is measured by binary-searching the
+  trace endpoint. Used to audit all 9 battle spawners and fix the
+  three real drops.
+- L83: the BP DSL reader omits default-valued pins — a fix that sets a
+  pin TO its default (DrawDebugType "None") is proven by the old
+  non-default value's absence + BS_UP_TO_DATE + PIE corroboration,
+  never by a literal read-back of the default.
+- L84: saving a moved World Partition external actor needs
+  `save_dirty_packages`; `save_current_level` can return True while
+  persisting nothing. Reload read-back is the only proof.
+- L85: DSL Write refuses blueprints whose scope reads contain foreign
+  interface-event forms (FPS_Character) — the failure is atomic and
+  the asset verifies unchanged; don't retry variations.
+- L86: SceneCapture2D renders VT-material fallback shading in
+  VT levels (bleached facades, black floors) — census/motion
+  instrument only, never visual proof there; and RT exports are
+  fixed-size files, so frames are identified by content hash, not
+  byte size.
+
 ## [0.2.2] — 2026-12-15
 
 Pass 28 registry sync: four new entries from the combat-brains pass
