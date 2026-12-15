@@ -5,6 +5,30 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.2] — 2026-12-15
+
+Pass 28 registry sync: four new entries from the combat-brains pass
+(registry only — no code changes).
+
+### Registry — L78–L81 (all PROVEN, Pass 28)
+- L78: runaway-loop errors name a stack frame, not the loop. The kit's
+  NearestActor is provably bounded; the real cycle was BP_AI.ChaseMode's
+  DoOnce loop with a zero-latent OnFail path — bounded with a latent
+  Delay 0.3 on both loop-back paths.
+- L79: kit combat range was a 50–60 m AIMoveTo acceptance radius —
+  now a 9–14 m fighting band; the same event's stale-target first-read
+  fixed by substituting the uses (the DSL apply hoists moved binds
+  back — verify every edit by read-back).
+- L80: TW Proximity Brain — measured standoffs were 100% null-Enemy
+  pairs; a 0.5 s child-class brain assigns the nearest LOS-visible
+  opponent within 28 m. Standoff pair-seconds 18.5 -> 3.3 (−82%).
+  Includes the accumulator rule: member variables, never binds (the
+  compiler hoists loop-invariant binds to the event top).
+- L81: measured platform limits — DSL child overrides of parent
+  CUSTOM events fail entry-create (interface events only), and
+  TreeBridge verb 1 creates primitive-typed variables only (no
+  object references).
+
 ## [0.2.1] — 2026-12-15
 
 Pass 28: Tree main's live proof of 0.2.0 completed — one tool's ping was
