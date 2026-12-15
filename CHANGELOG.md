@@ -5,6 +5,21 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.4.1] — 2026-12-15
+
+Pass 34 (second sync): one new registry entry. Registry/knowledge only —
+no tool code changes, hence PATCH.
+
+### Registry — L100 (Pass 34)
+- **L100 (PROVEN)** — parked-car paint, the full diagnosis: the cars a
+  player sees are HLOD instances whose slots carry the source MIs (so
+  component overrides on the source actors are invisible), and most
+  paint MIs had NO parent material in TreeWorld at all — a migration
+  gap, not (only) VT fallback. Fix: one non-VT master (M_TreeCarPaint)
+  + reparenting all 11 paint MIs to it; the pass-31 colors survive in
+  the MIs. Includes the mesh-interface parent-read trap and the
+  uasset-strings recovery route.
+
 ## [0.4.0] — 2026-12-15
 
 Pass 34: a NEW MCP host tool — hence MINOR. `desktop_text_entry` joins the
