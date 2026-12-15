@@ -5,6 +5,37 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.3.1] — 2026-12-15
+
+Pass 33 sync: five new registry entries (L94–L98) plus the 617.42 evidence
+record. Registry/knowledge only — no new tool or recipe code, hence PATCH.
+
+### Registry — L94–L98 (Pass 33)
+- **L94 (PROVEN)** — City Sample's parked cars were stripped from the game
+  world by bIsEditorOnly ISM components, not by data layers; the flip +
+  save_dirty_packages recipe, with the vehCar VT-fallback residual named.
+- **L95 (PROVEN)** — donor buildings collide as WorldDynamic
+  (ObjectTypeQuery2), ground as WorldStatic (Q1): every LOS/cover trace in
+  this project must query both, and a 0%/100% trace reading is an instrument
+  bug until probed per type.
+- **L96 (PROVEN for movement)** — cover-seeking via Combat Mode destination
+  bias in the parent BP_AI (ring pick, Q1+Q2 traces, fallback to the kit
+  charge); crouch enabled at the CDO; crouch-at-cover wired but not yet
+  observed — the hold/crouch refinement is the named follow-on.
+- **L97 (PROVEN)** — fall damage via a velocity-sampled Fall Watch riding
+  the pawn's own MyInterface.TakeDamage; staged-drop proofs for AI and
+  player at 3 / 9 / 16 m.
+- **L98 (PROVEN)** — the concurrency ladder method (census + host sampler
+  rungs, one dial per rung) and its verdict for this build: 287 concurrent
+  fighting pawns measured, still climbing, nothing saturated — the ceiling
+  is spawn inflow, not hardware.
+
+### Added — driver-crash-companion
+- `PATCH-617.42.md` — the full 617.42 evidence record: eight faults, the
+  35%-VRAM signature, the nvlddmkm 153 pre-fault, ranked no-reboot
+  mitigations, and the driver/TDR/reboot levers named as the owner's word
+  only.
+
 ## [0.3.0] — 2026-12-15
 
 Pass 32 sync: one new registry entry plus a new shipped recipe — the crash
