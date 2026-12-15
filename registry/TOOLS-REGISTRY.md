@@ -942,42 +942,42 @@ A wall you know about is a tool: it tells the next agent where not to spend an h
 - **Problem it kills:** lanes kept diagnosing editor trouble from process lists while the actual blocker was a window on the desktop (a modal, a crash reporter, a second editor). A process list does not prove what is on the screen — the 2026-12-01 lesson, relearned in Pass 27 when an SSH Get-Process returned empty for a live-but-wedged editor.
 - **Invoke:** pack MCP tool `desktop_window_inventory` (optional only_visible / title_contains / pid filters) -> [{hwnd, title, class, pid, visible, rect}] via an EnumWindows PowerShell helper written to a temp .ps1 (Add-Type C# does not survive -Command quoting).
 - **Proof:** implemented in pack 0.2.0 (host_tools.py) with the non-Windows contract pinned by tests/test_host_tools_local.py (returns ok:false / windows_host_required off-Windows); server smoke passes. Live Windows proof (editor_state + this tool against the real Razer desktop) is owed to Tree main, which holds the live-proof calls.
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15): live interactive-session run returned 19 visible windows including "TreeWorld - Unreal Editor" (class UnrealWindow, pid 142924) — the real desktop census. Boundary learned: run from an SSH session the same call returns count 0 (empty window station); the tool must run in the desktop session, which is a deployment fact, not a tool defect.
 
 ### L72. dialog_dismiss — kill the modal that blocks every MCP call (Pass 27)
 - **Type:** Xod Unreal Pack MCP host tool (Windows host, on-demand only).
 - **Problem it kills:** modal dialogs (BP compile-error popups like BP_nightmode's, crash reporters, Restore Packages) block all MCP calls with "showing a modal dialog" and have repeatedly eaten lane time; rect-based clicking is unreliable with multi-monitor negative coordinates (L67).
 - **Invoke:** pack MCP tool `dialog_dismiss` (title_contains / pid / button_text) -> tries BM_CLICK (0x00F5) on a real child button first (keeps the dialog's default answer), falls back to PostMessage WM_CLOSE (0x0010), then VERIFIES by re-inventory and reports dismissed true/false per window.
 - **Proof:** same pack 0.2.0 build + contract tests as L71. The WM_CLOSE route itself is L67-proven (BP_nightmode modal dismissed by HWND in Pass 23).
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15): staged benign dialog (MessageBox class #32770, title "TreeProof28 Dialog", spawned in the interactive session) was matched, BM_CLICK'd on its real OK button, verified gone by re-inventory, and the dialog process exited 0.
 
 ### L73. desktop_screenshot — the UI proof route (Pass 27)
 - **Type:** Xod Unreal Pack MCP host tool (Windows host, on-demand only).
 - **Problem it kills:** the editor `shot` console command renders the scene target WITHOUT the Slate/UMG overlay (Pass 27 menu proof: the rig view arrived with no widget in `shot` frames while the widget was verifiably on screen) — UI claims kept being "proven" with captures that cannot show UI.
 - **Invoke:** pack MCP tool `desktop_screenshot` (optional path) -> full virtual-screen PNG via System.Drawing CopyFromScreen; returns path + bytes + dimensions.
 - **Proof:** the route itself is the pass-25 step.ps1 pattern (System.Windows.Forms VirtualScreen capture), productized in pack 0.2.0 + contract tests. The Pass 27 menu capture (menu_widget_b.png, CaptureEditorImage sibling route) is the worked example of why this tool exists.
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15): interactive-session capture returned a 5760x1419 PNG (12,480,152 bytes) that was LOOKED at — the editor on Lvl_CityBattle (Outliner 9,270 actors, sunset canyon + cover blocks in the viewport) plus the second monitor's windows. A real desktop frame, not a scene render.
 
 ### L74. editor_state — one-call editor health with a bounded MCP ping (Pass 27)
 - **Type:** Xod Unreal Pack MCP host tool (Windows host, on-demand only).
 - **Problem it kills:** "is the editor OK?" used to take a chain of SSH probes, and a wedged editor hangs a naive MCP init for 120 s (Pass 27: the wedged editor's MCP socket timed out while the process showed Responding=True — process state and MCP state are different facts).
 - **Invoke:** pack MCP tool `editor_state` (ping_timeout_s, default 10) -> {processes[{pid,start,responding,ram}], editor_count, mcp_responsive, level, gpu line, verdict: healthy | wedged_or_starting | editor_not_running}.
 - **Proof:** pack 0.2.0 + contract tests; the verdict taxonomy is exactly the Pass 27 incident's three states (healthy editor, wedged pid 95388, absent editor).
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15), with the 0.2.0 ping CORRECTED: Tree main's live proof found it broken three ways (default port 8000 instead of 8123; calls to client methods that do not exist — an initialize and a run_python; a UE_MCP_TIMEOUT env var the client never reads), so it reported a healthy editor as wedged. Pack 0.2.1 routes the ping through UEClient(url, timeout) -> init() -> Editor.run_py with a defensive snippet (in-editor failures return as data; an unparsed level read surfaces as level_error, never a silent null). Live MCP call after the fix: mcp_responsive true, level /Game/World/CityBattle/Lvl_CityBattle, verdict healthy, editor_count 1. Regression tests (static pins + a fake client shaped exactly like the real one) pin all three failure modes.
 
 ### L75. editor_recover — the proven recovery sequence as one call (Pass 27)
 - **Type:** Xod Unreal Pack MCP host tool (Windows host, on-demand only). NO watchdog behavior — it runs when called, once (Rene, 2026-12-14: no background watchdogs).
 - **Problem it kills:** editor recovery was folklore re-derived per incident (L46/L51/L67 + Pass 27), including two traps: launching the editor hidden (windowless editor never finishes UI init) and trusting TreeUEAgent as the launcher (its step script is a desktop screenshot since Pass 25 — Pass 27 lost ~10 minutes to that assumption).
 - **Invoke:** pack MCP tool `editor_recover` (project_path / editor_exe / wait_s) -> steps: window inventory -> dismiss crash reporter -> if MCP already answers, stop (none_needed) -> taskkill a wedged editor -> move Saved/Autosaves aside (kills the Restore Packages modal) -> relaunch UnrealEditor.exe VISIBLE via Start-Process -> poll MCP until it answers or wait_s expires -> final editor_state. Kill/launch must run in the interactive session: a plain SSH Stop-Process cannot kill the interactive editor (Pass 27, verified both ways).
 - **Proof:** the sequence is the one executed by hand in Pass 27 (kill via interactive taskkill -> TreeLaunchEd direct launch -> pid 166316 healthy, MCP answering); productized in pack 0.2.0 + contract tests incl. a static no-watchdog check (no schtasks creation, no timers, no while-True in host_tools.py).
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15) on its safe branch: a live call against the healthy editor took inventory (19 windows), read state (healthy), and returned action none_needed — it did not touch the editor. The destructive branch (taskkill + relaunch) remains the Pass 27 hand-executed sequence, productized unchanged.
 
 ### L76. crash_diagnose — mine the crash before anyone touches the driver (Pass 27)
 - **Type:** Xod Unreal Pack MCP host tool (Windows host, on-demand only).
 - **Problem it kills:** GPU/driver crashes (the 617.42 family) kept being discussed from memory; the evidence (crash context XML, minidump, log tail, driver signatures) sits in Saved/Crashes + Saved/Logs and was re-mined by hand each time.
 - **Invoke:** pack MCP tool `crash_diagnose` (project_path) -> newest crash folders, CrashType + ErrorMessage + callstack head from the runtime-xml, minidump name/size, latest-log hits for nvlddmkm / GPU device-removed / fatal / infinite-loop, and a plain-language summary + signals list. Changes nothing.
 - **Proof:** pack 0.2.0 + contract tests. (Pass 27's own HLOD-commandlet crash — EXCEPTION_ACCESS_VIOLATION in UECC-Windows-208297BC43FFA98DAA9B569D8CE73FCE_0000 — is the shape of evidence this tool returns.)
-- **Status:** BUILT + contract-tested (Pass 27); live proof pending Tree main.
+- **Status:** PROVEN (Pass 28, 2026-12-15): live call mined the newest crash folder (UECC-Windows-B728B72A410F7BE5BBCAD4941B15D9D1_0000 — an Ensure in MovieRenderPipeline camera evaluation) and returned crash type, the full error message with callstack head, minidump name, latest-log name, and driver/error signature counts (0/0 in the current healthy session's log tail). Read-only, as designed.
 
 ### L77. Filming Director — census-aimed camera, framing solver, pre-take gate, deterministic capture (Pass 27)
 - **Type:** Xod Unreal Pack helper (helpers/treebridge_helpers/director.py) + live driver pattern (tree-ue task script importing the module on the editor host).

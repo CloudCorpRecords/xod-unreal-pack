@@ -249,6 +249,7 @@ def tool_desktop_screenshot(args: dict) -> dict:
 
 def tool_editor_state(args: dict) -> dict:
     return _guard(lambda: _ht.editor_state(
+        mcp_url=str(args.get("mcp_url") or UE_MCP_URL),
         ping_timeout_s=float(args.get("ping_timeout_s", 10.0) or 10.0)))
 
 
@@ -330,7 +331,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="editor_state",
         description="[IMPLEMENTED — host tool, Pass 27 (registry L74)] One-call editor health: process list (pid/start/responding/RAM), whether the MCP endpoint actually answers (bounded ping so a wedged editor cannot hang the caller), current level when reachable, GPU line, and a verdict (healthy / wedged_or_starting / editor_not_running). Windows host only.",
-        inputSchema=_schema({"ping_timeout_s": _N}, []),
+        inputSchema=_schema({"ping_timeout_s": _N, "mcp_url": _S}, []),
     ),
     types.Tool(
         name="editor_recover",

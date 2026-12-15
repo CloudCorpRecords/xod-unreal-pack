@@ -5,6 +5,40 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.1] — 2026-12-15
+
+Pass 28: Tree main's live proof of 0.2.0 completed — one tool's ping was
+broken and is fixed here; all six host tools are now live-proven (registry
+L71–L76 PROVEN).
+
+### Fixed — editor_state MCP ping (registry L74)
+Tree main's live calls (2026-12-14 ~23:52 PT) found the 0.2.0 ping broken
+three ways against a HEALTHY editor: the default endpoint was port 8000
+(the editor MCP listens on 8123), the ping called client methods that do
+not exist (an initialize and a run_python — the client exposes init() and
+the Editor facade's run_py), and it set a UE_MCP_TIMEOUT env var the
+client never reads. The tool therefore reported mcp_responsive:false /
+"wedged_or_starting" for a healthy editor. 0.2.1 factors the ping into
+_ping_editor(): UEClient(url, timeout) -> init() -> Editor.run_py with a
+defensive snippet (in-editor failures return as data; an unparsed level
+read surfaces as level_error, never a silent null). The MCP tool now also
+honors an explicit mcp_url argument (schema + dispatch). Live after the
+fix: mcp_responsive true, level /Game/World/CityBattle/Lvl_CityBattle,
+verdict healthy. Regression coverage in tests/test_host_tools_local.py:
+static pins for all three failure modes + a fake client shaped exactly
+like the real one.
+
+### Proven live — the host recovery set (registry L71–L76)
+Against the real Razer desktop (interactive session, editor pid 142924):
+desktop_window_inventory returned 19 visible windows including the editor
+(an SSH-session run returns count 0 — the tool must run in the desktop
+session); dialog_dismiss BM_CLICK-dismissed a staged #32770 dialog and
+verified it gone; desktop_screenshot returned a 5760x1419 desktop frame
+that was looked at; editor_recover took its safe branch (none_needed)
+against the healthy editor; crash_diagnose mined the newest crash folder
+(an Ensure in MovieRenderPipeline camera evaluation) with callstack head
+and signature counts.
+
 ## [0.2.0] — 2026-12-14
 
 Pass 27: the on-demand recovery toolset + the Filming Director. NO background

@@ -294,9 +294,58 @@ def _gpu_line() -> str:
         return f"nvidia-smi unavailable: {e}"
 
 
-def editor_state(mcp_url: str = "http://127.0.0.1:8000/mcp", ping_timeout_s: float = 10.0) -> dict:
+def _ping_editor(mcp_url: str, timeout_s: float) -> tuple:
+    """Ping the editor's MCP endpoint the way the lane scripts do — the ONLY
+    route proven against the live editor (Pass 28 correction).
+
+    Tree main's live proof of pack 0.2.0 (2026-12-14 ~23:52 PT) found the
+    original ping broken three ways: it defaulted to port 8000 (the editor
+    MCP listens on 8123), it called an initialize method UEClient does not
+    have (the client method is init), and it called a run_python method the
+    client does not have either (the level read goes through the Editor
+    facade's run_py). Against a HEALTHY editor it therefore reported
+    mcp_responsive:false / "wedged_or_starting".
+    The working route: UEClient(url, timeout=...) -> init() -> Editor.run_py
+    with a snippet ending in a bare json.dumps(...) expression (the editor
+    returns only the last expression's value).
+
+    Returns (responsive, level_or_None, error_or_None). Platform-independent
+    (pure loopback HTTP) so the contract tests can exercise it off-Windows
+    with a fake client.
+    """
+    try:
+        helpers_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "helpers")
+        if os.path.normpath(helpers_dir) not in [os.path.normpath(p) for p in sys.path]:
+            sys.path.insert(0, helpers_dir)
+        from treebridge_helpers.client import UEClient  # type: ignore
+        from treebridge_helpers.editor import Editor  # type: ignore
+    except Exception as e:
+        return (False, None, f"client_import_failed: {type(e).__name__}: {e}"[:300])
+    try:
+        c = UEClient(mcp_url, timeout=float(timeout_s))
+        c.init()
+        # Defensive snippet: an in-editor failure must come back as data,
+        # not as a silent null level (Pass 28: the first live re-proof
+        # round-tripped fine but returned level null with no trace of why).
+        r = Editor(c).run_py(
+            "import unreal, json, traceback\n"
+            "out = {'level': None, 'err': None}\n"
+            "try:\n"
+            "    w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()\n"
+            "    out['level'] = w.get_path_name() if w else None\n"
+            "except Exception:\n"
+            "    out['err'] = traceback.format_exc()[-300:]\n"
+            "json.dumps(out)\n")
+        if isinstance(r, dict) and "level" in r:
+            return (True, r.get("level"), r.get("err"))
+        return (True, None, f"level_read_unparsed: {str(r)[:200]}")
+    except Exception as e:
+        return (False, None, f"{type(e).__name__}: {e}"[:300])
+
+
+def editor_state(mcp_url: str = "http://127.0.0.1:8123/mcp", ping_timeout_s: float = 10.0) -> dict:
     """One-call editor health: process (pid/start/responding/RAM), whether
-    the MCP endpoint actually answers (short timeout — a wedged editor must
+    the MCP endpoint actually answers (bounded timeout — a wedged editor must
     not hang the caller for 120 s), current level when reachable, GPU line."""
     if not IS_WINDOWS:
         return _not_windows("editor_state")
@@ -304,19 +353,13 @@ def editor_state(mcp_url: str = "http://127.0.0.1:8000/mcp", ping_timeout_s: flo
     state = {"ok": True, "tool": "editor_state", "processes": procs,
              "editor_count": len(procs), "gpu": _gpu_line(), "mcp_responsive": False,
              "level": None}
-    # MCP ping with a bounded timeout (the pack client honors UE_MCP_TIMEOUT)
-    try:
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "helpers", "treebridge_helpers"))
-        os.environ["UE_MCP_TIMEOUT"] = str(ping_timeout_s)
-        from treebridge_helpers.client import UEClient  # type: ignore
-        c = UEClient(mcp_url)
-        c.initialize()
-        state["mcp_responsive"] = True
-        r = c.run_python("import unreal\nw = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()\nw.get_path_name() if w else None\n")
-        if isinstance(r, dict):
-            state["level"] = r.get("returnValue")
-    except Exception as e:
-        state["mcp_error"] = f"{type(e).__name__}: {e}"[:300]
+    responsive, level, error = _ping_editor(mcp_url, ping_timeout_s)
+    state["mcp_responsive"] = responsive
+    state["level"] = level
+    if error:
+        # A failed level read on a responsive endpoint is surfaced as its
+        # own field — the verdict still tracks MCP responsiveness.
+        state["level_error" if responsive else "mcp_error"] = error
     state["verdict"] = ("healthy" if state["mcp_responsive"] else
                         ("wedged_or_starting" if procs else "editor_not_running"))
     return state
