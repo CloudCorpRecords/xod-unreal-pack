@@ -5,6 +5,50 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.0] — 2026-12-14
+
+Pass 27: the on-demand recovery toolset + the Filming Director. NO background
+watchdogs anywhere in this release (Rene's standing order, 2026-12-14) —
+every tool runs when called, once.
+
+### Added — host recovery tools (registry L71–L76), MCP server
+Six Windows-host tools in `host_tools.py`, registered as IMPLEMENTED in the
+MCP server (on a non-Windows host they return ok:false /
+windows_host_required — the contract the tests pin):
+- **desktop_window_inventory** (L71): EnumWindows top-level window census
+  (hwnd/title/class/pid/visible/rect). A process list does not prove what
+  is on the desktop.
+- **dialog_dismiss** (L72): BM_CLICK a real button first, WM_CLOSE fallback,
+  dismissal verified by re-inventory. For the MCP-blocking modals
+  (BP compile errors, crash reporters, Restore Packages).
+- **desktop_screenshot** (L73): full virtual-screen PNG — the UI proof
+  route (the editor `shot` command omits the Slate/UMG overlay).
+- **editor_state** (L74): process + bounded-timeout MCP ping + level + GPU
+  + verdict (healthy / wedged_or_starting / editor_not_running).
+- **editor_recover** (L75): the proven L46/L51/L67 + Pass-27 sequence as
+  one call — inventory, dismiss reporter, taskkill the wedged editor,
+  Autosaves aside, relaunch VISIBLE (never hidden), poll MCP.
+  TreeUEAgent is NOT the launcher (documented trap).
+- **crash_diagnose** (L76): newest Saved/Crashes context (type, error,
+  callstack head, minidump) + latest-log driver/fatal signature mining.
+
+### Added — Filming Director v1 (registry L77), helpers
+`treebridge_helpers/director.py`: live-centroid targeting from the battle
+census, framing templates with per-venue blacklist rectangles (the
+Small_City black courtyard), and a pre-take verification gate whose primary
+test is a MOTION pixel census (soldiers move, buildings don't — the static
+hue census was measured non-discriminative in CityBattle's sunset: the lit
+facade floods the red band at 0.228). Deterministic capture only:
+SceneCapture2D render-target exports; the `shot` viewport race is banned
+for deliverables. Unit tests: tests/test_director_local.py (incl. the
+sunlit-orange false-positive guard). Live first use: Pass 27, CityBattle.
+
+### Tests
+- tests/test_host_tools_local.py — host-tool contracts + server
+  registration + static no-watchdog checks.
+- tests/test_director_local.py — director logic.
+- Existing suites (helpers, contracts) + stdio smoke: all passing.
+
 ## [0.1.5] — 2026-12-14
 
 Registry sync (Pass 23): mirror upstream **L64–L67** (115 → 119 entries,

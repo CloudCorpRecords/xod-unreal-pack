@@ -221,6 +221,56 @@ def tool_describe_toolsets(args: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# host recovery tools (Pass 27) — Windows-host operations, on-demand only.
+# Implemented in host_tools.py; on a non-Windows host they return
+# ok:false / windows_host_required (the contract the tests pin).
+# ---------------------------------------------------------------------------
+
+from . import host_tools as _ht  # noqa: E402
+
+
+def tool_window_inventory(args: dict) -> dict:
+    return _guard(lambda: _ht.desktop_window_inventory(
+        only_visible=bool(args.get("only_visible", True)),
+        title_contains=str(args.get("title_contains", "")),
+        pid=int(args.get("pid", 0) or 0)))
+
+
+def tool_dialog_dismiss(args: dict) -> dict:
+    return _guard(lambda: _ht.dialog_dismiss(
+        title_contains=str(args.get("title_contains", "")),
+        pid=int(args.get("pid", 0) or 0),
+        button_text=str(args.get("button_text", ""))))
+
+
+def tool_desktop_screenshot(args: dict) -> dict:
+    return _guard(lambda: _ht.desktop_screenshot(path=str(args.get("path", ""))))
+
+
+def tool_editor_state(args: dict) -> dict:
+    return _guard(lambda: _ht.editor_state(
+        ping_timeout_s=float(args.get("ping_timeout_s", 10.0) or 10.0)))
+
+
+def tool_editor_recover(args: dict) -> dict:
+    kw = {}
+    if args.get("project_path"):
+        kw["project_path"] = str(args["project_path"])
+    if args.get("editor_exe"):
+        kw["editor_exe"] = str(args["editor_exe"])
+    if args.get("wait_s"):
+        kw["wait_s"] = float(args["wait_s"])
+    return _guard(lambda: _ht.editor_recover(**kw))
+
+
+def tool_crash_diagnose(args: dict) -> dict:
+    kw = {}
+    if args.get("project_path"):
+        kw["project_path"] = str(args["project_path"])
+    return _guard(lambda: _ht.crash_diagnose(**kw))
+
+
+# ---------------------------------------------------------------------------
 # tool registry
 # ---------------------------------------------------------------------------
 
@@ -262,6 +312,36 @@ TOOLS: list[types.Tool] = [
         description="[IMPLEMENTED — helper library (registry B2)] Enumerate what the connected editor build's MCP server actually exposes (toolsets, or tools within one toolset). Never assume the surface; describe it.",
         inputSchema=_schema({"toolset_name": _S}, []),
     ),
+    types.Tool(
+        name="desktop_window_inventory",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L71)] List top-level windows on the Windows host desktop (hwnd, title, class, pid, visibility, rect). The first move when something may be blocking the editor: a process list does not prove what is on the desktop. Windows host only; on-demand, no background watching.",
+        inputSchema=_schema({"only_visible": {"type": "boolean"}, "title_contains": _S, "pid": _N}, []),
+    ),
+    types.Tool(
+        name="dialog_dismiss",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L72)] Dismiss modal dialogs that block MCP calls (Blueprint compile-error popups, crash reporters, Restore Packages): BM_CLICK on a real button first, WM_CLOSE fallback, dismissal verified by re-inventory. Windows host only.",
+        inputSchema=_schema({"title_contains": _S, "pid": _N, "button_text": _S}, []),
+    ),
+    types.Tool(
+        name="desktop_screenshot",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L73)] Capture the host's full virtual-screen desktop to a PNG. The proof route for Slate/UMG (menus, dialogs): the editor `shot` command renders the scene target WITHOUT the UI overlay. Windows host only.",
+        inputSchema=_schema({"path": _S}, []),
+    ),
+    types.Tool(
+        name="editor_state",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L74)] One-call editor health: process list (pid/start/responding/RAM), whether the MCP endpoint actually answers (bounded ping so a wedged editor cannot hang the caller), current level when reachable, GPU line, and a verdict (healthy / wedged_or_starting / editor_not_running). Windows host only.",
+        inputSchema=_schema({"ping_timeout_s": _N}, []),
+    ),
+    types.Tool(
+        name="editor_recover",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L75)] The proven recovery sequence (L46/L51/L67): inventory, dismiss crash reporter, taskkill a wedged editor, move Saved/Autosaves aside, relaunch the editor VISIBLE (never hidden), poll MCP until it answers. One cycle, honest failure if MCP stays down. Windows host only.",
+        inputSchema=_schema({"project_path": _S, "editor_exe": _S, "wait_s": _N}, []),
+    ),
+    types.Tool(
+        name="crash_diagnose",
+        description="[IMPLEMENTED — host tool, Pass 27 (registry L76)] Mine the newest Saved/Crashes folder (crash type, error message, callstack head, minidump), the latest editor log tail (nvlddmkm / GPU device-removed / fatal / infinite-loop hits), and return a structured diagnosis with plain-language summary. Evidence only; changes nothing. Windows host only.",
+        inputSchema=_schema({"project_path": _S}, []),
+    ),
 ]
 
 _STUB_DEFS = [
@@ -300,6 +380,12 @@ _IMPLEMENTED = {
     "census_actors": tool_census,
     "scan_compile_log": tool_scan_compile_log,
     "describe_editor_toolsets": tool_describe_toolsets,
+    "desktop_window_inventory": tool_window_inventory,
+    "dialog_dismiss": tool_dialog_dismiss,
+    "desktop_screenshot": tool_desktop_screenshot,
+    "editor_state": tool_editor_state,
+    "editor_recover": tool_editor_recover,
+    "crash_diagnose": tool_crash_diagnose,
 }
 _STUB_MAP = {name: (no, summary) for no, name, summary in _STUB_DEFS}
 _STUB_MAP["treebridge_spawn_actor"] = (0, "Deferred spawn with finish + verify (spec wall 6).")
