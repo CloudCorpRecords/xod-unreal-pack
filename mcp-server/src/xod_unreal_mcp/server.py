@@ -271,6 +271,14 @@ def tool_crash_diagnose(args: dict) -> dict:
     return _guard(lambda: _ht.crash_diagnose(**kw))
 
 
+def tool_desktop_text_entry(args: dict) -> dict:
+    return _guard(lambda: _ht.desktop_text_entry(
+        text=str(args.get("text", "")),
+        title_contains=str(args.get("title_contains", "")),
+        pid=int(args.get("pid", 0) or 0),
+        method=str(args.get("method", "auto"))))
+
+
 # ---------------------------------------------------------------------------
 # tool registry
 # ---------------------------------------------------------------------------
@@ -343,6 +351,11 @@ TOOLS: list[types.Tool] = [
         description="[IMPLEMENTED — host tool, Pass 27 (registry L76)] Mine the newest Saved/Crashes folder (crash type, error message, callstack head, minidump), the latest editor log tail (nvlddmkm / GPU device-removed / fatal / infinite-loop hits), and return a structured diagnosis with plain-language summary. Evidence only; changes nothing. Windows host only.",
         inputSchema=_schema({"project_path": _S}, []),
     ),
+    types.Tool(
+        name="desktop_text_entry",
+        description="[IMPLEMENTED — host tool, Pass 34 (registry L99)] Enter text into a desktop field on the Windows host and read it back. The caller focuses the field first (mouse click); the tool foregrounds the target window (by title_contains or pid; default = foreground window), enters the text, and verifies it landed by scanning the window's UIA fields. Routes (Pass 34 Notepad staging, all in the interactive session): sendinput = user32 SendInput KEYEVENTF_UNICODE (PRIMARY — the old 'keyboard does not reach desktop apps' verdict was a session artifact), uia_value = ValuePattern.SetValue on the focused element, clipboard_paste = Set-Clipboard + right-click + Invoke 'Paste'. method='auto' tries them in that order. First real use: typing 'Ka-52' into the Epic Launcher's Fab search. Windows host only; on-demand, no background watching.",
+        inputSchema=_schema({"text": _S, "title_contains": _S, "pid": _N, "method": _S}, ["text"]),
+    ),
 ]
 
 _STUB_DEFS = [
@@ -387,6 +400,7 @@ _IMPLEMENTED = {
     "editor_state": tool_editor_state,
     "editor_recover": tool_editor_recover,
     "crash_diagnose": tool_crash_diagnose,
+    "desktop_text_entry": tool_desktop_text_entry,
 }
 _STUB_MAP = {name: (no, summary) for no, name, summary in _STUB_DEFS}
 _STUB_MAP["treebridge_spawn_actor"] = (0, "Deferred spawn with finish + verify (spec wall 6).")

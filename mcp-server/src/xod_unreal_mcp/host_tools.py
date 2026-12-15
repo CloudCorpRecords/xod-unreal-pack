@@ -30,6 +30,7 @@ Non-Windows hosts: every tool returns {"ok": false,
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import platform
@@ -479,3 +480,218 @@ $out | ConvertTo-Json -Depth 5
                        "; type: " + str(data.get("crash_type")) +
                        "; driver-signature hits in log: " + str(len(data.get("driver_hits") or [])))
     return data
+
+
+_PS_TEXT_ENTRY = r"""
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class TextEntryNative {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
+  [DllImport("user32.dll", SetLastError=true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Explicit)]
+  public struct INPUTUNION { [FieldOffset(0)] public KEYBDINPUT ki; [FieldOffset(0)] public MOUSEINPUT mi; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct INPUT { public uint type; public INPUTUNION u; }
+  public static int SendTextUnicode(string text) {
+    var list = new System.Collections.Generic.List<INPUT>();
+    foreach (char c in text) {
+      var d = new INPUT(); d.type = 1; d.u.ki = new KEYBDINPUT{ wVk=0, wScan=c, dwFlags=0x0004, time=0, dwExtraInfo=IntPtr.Zero };
+      var u = new INPUT(); u.type = 1; u.u.ki = new KEYBDINPUT{ wVk=0, wScan=c, dwFlags=0x0006, time=0, dwExtraInfo=IntPtr.Zero };
+      list.Add(d); list.Add(u);
+    }
+    var arr = list.ToArray();
+    return (int)SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
+  }
+  public static void RightClick(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(150);
+    mouse_event(0x0008, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(0x0010, 0, 0, 0, IntPtr.Zero);
+  }
+}
+"@
+$text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__TEXT_B64__'))
+$wantTitle = '__TITLE__'
+$wantPid = __PID__
+$method = '__METHOD__'
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+
+function Find-TargetWindow {
+  if ($wantPid -gt 0) {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $wantPid)
+    return $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
+  }
+  if ($wantTitle) {
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+      (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)))
+    foreach ($w in $all) { if ($w.Current.Name -like "*$wantTitle*") { return $w } }
+    return $null
+  }
+  $fg = [TextEntryNative]::GetForegroundWindow()
+  if ($fg -ne [IntPtr]::Zero) {
+    return [System.Windows.Automation.AutomationElement]::FromHandle($fg)
+  }
+  return $null
+}
+
+function Get-FieldValues($win) {
+  $vals = New-Object System.Collections.ArrayList
+  if (-not $win) { return $vals }
+  $types = @([System.Windows.Automation.ControlType]::Edit,
+             [System.Windows.Automation.ControlType]::Document,
+             [System.Windows.Automation.ControlType]::ComboBox)
+  foreach ($ct in $types) {
+    $els = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $ct)))
+    foreach ($el in $els) {
+      $v = $null
+      $vp = $null
+      if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) { $v = $vp.Current.Value }
+      if ($null -eq $v) {
+        $tp = $null
+        if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$tp)) {
+          try { $v = $tp.DocumentRange.GetText(-1) } catch {}
+        }
+      }
+      if ($null -ne $v) { [void]$vals.Add([ordered]@{ type = $ct.ProgrammaticName; value = $v }) }
+    }
+  }
+  return $vals
+}
+
+function Test-Landed($win, $text) {
+  foreach ($f in (Get-FieldValues $win)) {
+    if ($f.value -and $f.value.Contains($text)) {
+      $v = $f.value; if ($v.Length -gt 300) { $v = $v.Substring(0, 300) }
+      return $v
+    }
+  }
+  return $null
+}
+
+$win = Find-TargetWindow
+$attempts = New-Object System.Collections.ArrayList
+$routeUsed = $null
+$readback = $null
+if (-not $win) {
+  [ordered]@{ ok = $false; error = 'target_window_not_found'; title = $wantTitle; pid = $wantPid } | ConvertTo-Json -Depth 5
+  exit
+}
+try { [void][TextEntryNative]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle) } catch {}
+Start-Sleep -Milliseconds 350
+
+$routes = @()
+if ($method -eq 'auto') { $routes = @('sendinput', 'uia_value', 'clipboard_paste') } else { $routes = @($method) }
+foreach ($route in $routes) {
+  $detail = ''
+  try {
+    if ($route -eq 'sendinput') {
+      $sent = [TextEntryNative]::SendTextUnicode($text)
+      $detail = "events_accepted=$sent of $($text.Length * 2)"
+      Start-Sleep -Milliseconds 500
+    } elseif ($route -eq 'uia_value') {
+      $el = [System.Windows.Automation.AutomationElement]::FocusedElement
+      if (-not $el) { throw 'no focused element' }
+      $vp = $null
+      if (-not $el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) { throw 'focused element has no ValuePattern' }
+      if ($vp.Current.IsReadOnly) { throw 'focused element is read-only' }
+      $vp.SetValue($text)
+      $detail = 'SetValue on focused element'
+      Start-Sleep -Milliseconds 400
+    } elseif ($route -eq 'clipboard_paste') {
+      Set-Clipboard -Value $text
+      Start-Sleep -Milliseconds 250
+      $el = [System.Windows.Automation.AutomationElement]::FocusedElement
+      if (-not $el) { throw 'no focused element' }
+      $r = $el.Current.BoundingRectangle
+      if ($r.Width -le 0) { throw 'focused element has no bounds' }
+      [TextEntryNative]::RightClick([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+      Start-Sleep -Milliseconds 900
+      $nameCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Paste')
+      $cands = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+      $invoked = $false
+      foreach ($c in $cands) {
+        $ip = $null
+        if ($c.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) {
+          $ip.Invoke(); $invoked = $true; break
+        }
+      }
+      if (-not $invoked) { throw 'no invokable Paste element after right-click' }
+      $detail = 'clipboard set + Paste invoked'
+      Start-Sleep -Milliseconds 500
+    }
+    $rb = Test-Landed $win $text
+    if ($null -ne $rb) {
+      [void]$attempts.Add([ordered]@{ route = $route; ok = $true; detail = $detail })
+      $routeUsed = $route; $readback = $rb
+      break
+    }
+    [void]$attempts.Add([ordered]@{ route = $route; ok = $false; detail = ($detail + '; text not found in any field after entry') })
+  } catch {
+    [void]$attempts.Add([ordered]@{ route = $route; ok = $false; detail = $_.Exception.Message })
+  }
+}
+[ordered]@{ ok = ($null -ne $routeUsed); route_used = $routeUsed; verified = ($null -ne $routeUsed);
+            readback = $readback; attempts = $attempts;
+            window = $win.Current.Name } | ConvertTo-Json -Depth 5
+"""
+
+
+def desktop_text_entry(text: str, title_contains: str = "", pid: int = 0,
+                       method: str = "auto") -> dict:
+    """Enter text into a desktop field on the Windows host and READ IT BACK.
+
+    Exists because synthetic keyboard input was long recorded as 'does not
+    reach desktop apps' on this machine — a verdict Pass 34 retested fairly
+    in the interactive session and OVERTURNED: the earlier failures were a
+    session artifact (SSH/session-0 processes have no real desktop; clicks
+    and window inventory only ever worked interactively, and so does the
+    keyboard). Proven routes on Notepad staging (Pass 34, registry L99):
+
+    - sendinput (PRIMARY): user32 SendInput with KEYEVENTF_UNICODE from an
+      interactive-session process — layout-independent, works on any
+      focused field. 28/28 events accepted, text read back in the document.
+    - uia_value (fallback): UI Automation ValuePattern.SetValue on the
+      focused element — exact read-back, but only for UIA-exposed fields.
+    - clipboard_paste (fallback): Set-Clipboard + right-click + Invoke the
+      'Paste' element — proven on the WinUI Notepad flyout/toolbar.
+    - NOT viable here: the On-Screen Keyboard (osk.exe) — launching it
+      from the lane's non-elevated interactive context fails with
+      ERROR_ELEVATION_REQUIRED (740). Recorded so nobody retries it blind.
+
+    Contract: the CALLER focuses the target field first (a mouse click —
+    the proven route); this tool foregrounds the target window, enters the
+    text via the chosen route(s), then verifies by scanning the window's
+    UIA fields for the entered text. ok is true only when the text is
+    READ BACK in a field. method: 'auto' tries sendinput -> uia_value ->
+    clipboard_paste; a named method tries only that route. On-demand only;
+    nothing here runs in the background (no-watchdog rule)."""
+    if not IS_WINDOWS:
+        return _not_windows("desktop_text_entry")
+    if not text:
+        return {"ok": False, "tool": "desktop_text_entry", "error": "empty_text"}
+    if method not in ("auto", "sendinput", "uia_value", "clipboard_paste"):
+        return {"ok": False, "tool": "desktop_text_entry", "error": "bad_method",
+                "detail": "method must be auto, sendinput, uia_value, or clipboard_paste"}
+    script = (_PS_TEXT_ENTRY
+              .replace("__TEXT_B64__", base64.b64encode(text.encode("utf-8")).decode())
+              .replace("__TITLE__", title_contains.replace("'", "''"))
+              .replace("__PID__", str(int(pid or 0)))
+              .replace("__METHOD__", method))
+    data = _run_ps(script, timeout=120)
+    if isinstance(data, dict) and "ok" in data:
+        data["tool"] = "desktop_text_entry"
+        return data
+    return {"ok": False, "tool": "desktop_text_entry",
+            "error": "text_entry_failed", "raw": str(data)[:500]}

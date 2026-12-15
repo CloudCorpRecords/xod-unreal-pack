@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Contract tests for the Pass 27 host recovery tools (pack 0.2.0). No editor
-and no Windows host needed — this suite pins the NON-Windows contract:
+"""Contract tests for the Pass 27 host recovery tools (pack 0.2.0) plus the
+Pass 34 desktop_text_entry tool. No editor and no Windows host needed —
+this suite pins the NON-Windows contract:
 
-1. All six host tools (desktop_window_inventory, dialog_dismiss,
-   desktop_screenshot, editor_state, editor_recover, crash_diagnose) return
-   {ok: false, error: "windows_host_required"} when the server runs on a
-   non-Windows host, and never shell out to PowerShell there.
-2. The server registers all six in TOOLS and _IMPLEMENTED (so tools/list
+1. All seven host tools (desktop_window_inventory, dialog_dismiss,
+   desktop_screenshot, editor_state, editor_recover, crash_diagnose,
+   desktop_text_entry) return {ok: false, error: "windows_host_required"}
+   when the server runs on a non-Windows host, and never shell out to
+   PowerShell there.
+2. The server registers all seven in TOOLS and _IMPLEMENTED (so tools/list
    shows them as IMPLEMENTED, not stubs).
 3. editor_recover/editor_state honor the no-watchdog rule statically: the
    module source contains no scheduling/daemon constructs (no schtasks
@@ -41,7 +43,7 @@ if host_tools.IS_WINDOWS:
     sys.exit(0)
 
 HOST_TOOLS = ["desktop_window_inventory", "dialog_dismiss", "desktop_screenshot",
-              "editor_state", "editor_recover", "crash_diagnose"]
+              "editor_state", "editor_recover", "crash_diagnose", "desktop_text_entry"]
 
 # 1. non-Windows contract
 for fn_name, fn, args in [
@@ -51,6 +53,7 @@ for fn_name, fn, args in [
     ("editor_state", host_tools.editor_state, {}),
     ("editor_recover", host_tools.editor_recover, {}),
     ("crash_diagnose", host_tools.crash_diagnose, {}),
+    ("desktop_text_entry", host_tools.desktop_text_entry, {"text": "Ka-52"}),
 ]:
     r = fn(**args)
     check(f"{fn_name} returns windows_host_required off-Windows",
@@ -157,6 +160,16 @@ finally:
             sys.modules.pop(k, None)
         else:
             sys.modules[k] = v
+
+# 5. desktop_text_entry static contract (Pass 34): the three proven routes
+# are present in the source, the method default is 'auto', and the tool
+# never claims success without a read-back (the PS ends in a verified flag
+# driven by Test-Landed).
+sig = inspect.signature(host_tools.desktop_text_entry)
+check("desktop_text_entry method defaults to 'auto'",
+      sig.parameters["method"].default == "auto", str(sig.parameters["method"].default))
+for needle in ["SendTextUnicode", "ValuePattern", "Set-Clipboard", "Test-Landed"]:
+    check(f"host_tools text-entry source carries {needle!r}", needle in src)
 
 print()
 if FAILS:

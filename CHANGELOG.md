@@ -5,6 +5,46 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.4.0] — 2026-12-15
+
+Pass 34: a NEW MCP host tool — hence MINOR. `desktop_text_entry` joins the
+six recovery tools on the pack's MCP surface.
+
+### Added — desktop_text_entry (registry L99, PROVEN)
+- Enters text into a desktop field on the Windows host and reads it back.
+  The caller focuses the field first (mouse click); the tool foregrounds
+  the target window (title_contains / pid / foreground), enters via the
+  chosen route, and verifies by scanning the window's UIA fields.
+- Routes, all proven or disproven with evidence in the interactive session
+  (Pass 34 Notepad staging): **sendinput** (user32 SendInput,
+  KEYEVENTF_UNICODE) is the primary — the long-standing "synthetic keyboard
+  does not reach desktop apps" verdict was a session artifact (input sent
+  from SSH/session-0 has no desktop; clicks and inventory only ever worked
+  interactively, and so does the keyboard). **uia_value**
+  (ValuePattern.SetValue on the focused element) and **clipboard_paste**
+  (Set-Clipboard + right-click + Invoke "Paste") are working fallbacks.
+  The On-Screen Keyboard route is recorded as NOT viable from a
+  non-elevated context (osk.exe launch fails ERROR_ELEVATION_REQUIRED).
+- CEF caveat, proven on the Epic Launcher: SendInput text lands in
+  Chromium-embedded fields but UIA cannot read the value back, so the tool
+  honestly reports verified=false there; a screenshot is the backstop.
+- Live proof through the shipped server on the Razer: auto -> sendinput,
+  read-back exact; uia_value, read-back exact. First real job: typed
+  "Ka-52" into the Epic Launcher's Fab search, which led to the Ka-52
+  Alligator (East) pack landing in TreeWorld (40 assets registered,
+  skeletal mesh + blueprints load in UE 5.9). The same tool unblocks the
+  long-standing Quantum Modular Character add (not done in Pass 34).
+- Contract tests extended (tests/test_host_tools_local.py): the
+  non-Windows windows_host_required contract, server registration, and the
+  route-source pins now cover all seven host tools.
+
+### Registry — L99 (Pass 34)
+- **L99 (PROVEN)** — desktop text entry: the session-artifact verdict, the
+  four route verdicts, the CEF read-back caveat, and the Launcher dialog
+  rules learned landing the Ka-52 (maximized-window clicks only; one
+  automation step per dialog sequence; never SW_RESTORE a maximized
+  window mid-flow).
+
 ## [0.3.1] — 2026-12-15
 
 Pass 33 sync: five new registry entries (L94–L98) plus the 617.42 evidence
