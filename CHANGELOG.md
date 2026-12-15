@@ -5,6 +5,23 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.4] — 2026-12-15
+
+Pass 30 registry sync: one new entry (registry only — no code changes).
+
+### Registry — L87 (PROVEN, Pass 30)
+- L87: DSL statement-list edits fail on BP_AI Fire — the writer
+  re-validates the pre-existing GUI-authored (select) inside
+  SpawnActorFromClass and rejects the whole re-application
+  (pin-level patches inside an existing call still work). Spike
+  evidence: the identical select writes cleanly into a fresh
+  scratch BP. Workarounds scoped: respell the select as two
+  if-branched SpawnActorFromClass calls with fixed material
+  literals, GUI edit, or a TreeBridge graph verb. This is the
+  blocker that kept the world-hit impact FX out of Pass 30's
+  bullet restyle (the restyle itself shipped: lights killed,
+  life 3.0 -> 0.6 s, slim HDR tracer rod).
+
 ## [0.2.3] — 2026-12-15
 
 Pass 30 registry sync: five new entries from Pass 29 (registry only —
