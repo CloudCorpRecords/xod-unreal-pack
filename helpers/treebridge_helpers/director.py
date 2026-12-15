@@ -65,6 +65,10 @@ VENUES = {
     "citybattle": {
         "blacklist": [],
         "templates": ["canyon_end_west", "high_oblique", "low_south_oblique"],
+        # measured on adapted captures (Pass 27): in this venue's sunset the
+        # BLUE faction reads near-black (blue band only 0.9% of movers) while
+        # dark movers are 26.7% — the shadow-side faction signature.
+        "gate": {"faction_b": "blue_or_dark", "dark_min": 0.08},
     },
 }
 
@@ -73,9 +77,12 @@ TEMPLATES = {
     # the one Small_City angle that read well in Pass 27 (south side, low,
     # looking north at the sunlit facade + stoop street)
     "low_south_oblique": {"offset": (0, -4200, 2100), "drift": (-1400, 0, -150)},
-    # CityBattle proven geometry: camera at the west canyon end looking
-    # east along the battle street (menu backdrop capture, Pass 27)
-    "canyon_end_west": {"offset": (-5200, 0, 1350), "drift": (900, 0, -120)},
+    # CityBattle proven geometry: camera INSIDE the canyon looking east
+    # along the battle street (menu backdrop capture, Pass 27). Altitude
+    # stays below the rooflines (~17 m): the Pass 27 first-use run proved
+    # that oblique angles from outside/above the canyon see only rooftops
+    # (attempts 1-2 censused ~zero colored movers; the gate refused both).
+    "canyon_end_west": {"offset": (-3800, 0, 1600), "drift": (900, 0, -120)},
     "high_oblique": {"offset": (2600, -3400, 3400), "drift": (-800, 600, -200)},
     "street_level": {"offset": (-1800, -1200, 350), "drift": (500, 0, 0)},
 }
@@ -193,7 +200,7 @@ def frame_census(image):
     Returns {red_frac, blue_frac, blood_frac, red_ok, blue_ok, blood_ok}.
     Hue bands (see module docstring for the honest limits):
       RED skin:  R>120, R-G>85, R-B>85     (tight vs sunlit orange props)
-      BLUE skin: B>80,  B-R>18, B-G>8      (steel-blue kit skin)
+      BLUE skin: B>70,  B-R>10, B-G>4      (steel-blue kit skin; relaxed in v1.1 after the Pass 27 first use measured washed-out blue at range in sunset)
       BLOOD:     45<R<150, G<55, B<55, R-G>25 (dark decal red)"""
     w, h = image.size
     x0, x1 = int(w * 0.15), int(w * 0.85)
@@ -205,7 +212,7 @@ def frame_census(image):
     for r, g, b in px:
         if r > 120 and r - g > 85 and r - b > 85:
             red += 1
-        elif b > 80 and b - r > 18 and b - g > 8:
+        elif b > 70 and b - r > 10 and b - g > 4:
             blue += 1
         elif 45 < r < 150 and g < 55 and b < 55 and r - g > 25:
             blood += 1
@@ -222,7 +229,7 @@ def frame_pair_census(image_a, image_b, motion_delta=28):
     MOVING pixels only. Returns {moving_frac, red_frac_of_moving,
     blue_frac_of_moving, red_ok, blue_ok, motion_ok}.
     Thresholds: movers must be >= 0.05% of the frame (a live fight
-    guarantees movers), and each faction >= 3% of the moving pixels."""
+    guarantees movers), and each faction >= 1.2% of the moving pixels."""
     a = image_a.convert("RGB")
     b = image_b.convert("RGB")
     if a.size != b.size:
@@ -233,7 +240,7 @@ def frame_pair_census(image_a, image_b, motion_delta=28):
     pa = a.crop((x0, y0, x1, y1)).getdata()
     pb = b.crop((x0, y0, x1, y1)).getdata()
     total = len(pa)
-    moving = red = blue = 0
+    moving = red = blue = dark = 0
     for (r1, g1, b1), (r2, g2, b2) in zip(pa, pb):
         if max(abs(r1 - r2), abs(g1 - g2), abs(b1 - b2)) <= motion_delta:
             continue
@@ -241,28 +248,39 @@ def frame_pair_census(image_a, image_b, motion_delta=28):
         r, g, b = r2, g2, b2
         if r > 120 and r - g > 85 and r - b > 85:
             red += 1
-        elif b > 80 and b - r > 18 and b - g > 8:
+        elif b > 70 and b - r > 10 and b - g > 4:
             blue += 1
+        if r < 95 and g < 95 and b < 95:
+            dark += 1
     out = {"moving_frac": moving / total,
            "red_frac_of_moving": (red / moving) if moving else 0.0,
-           "blue_frac_of_moving": (blue / moving) if moving else 0.0}
+           "blue_frac_of_moving": (blue / moving) if moving else 0.0,
+           "dark_frac_of_moving": (dark / moving) if moving else 0.0}
     out["motion_ok"] = out["moving_frac"] >= 0.0005
-    out["red_ok"] = out["red_frac_of_moving"] >= 0.03
-    out["blue_ok"] = out["blue_frac_of_moving"] >= 0.03
+    out["red_ok"] = out["red_frac_of_moving"] >= 0.012
+    out["blue_ok"] = out["blue_frac_of_moving"] >= 0.012
     return out
 
 
-def gate_verdict(pair_stats, static_stats, centroid_angle_deg, blood_spots_in_frustum):
+def gate_verdict(pair_stats, static_stats, centroid_angle_deg, blood_spots_in_frustum,
+                 venue="smallcity"):
     """GO only when: both factions present among MOVING pixels, real motion
     exists, blood present (static pixels OR geometric frustum count >= 3),
-    and the centroid sits mid-frame."""
+    and the centroid sits mid-frame. The faction-B test follows the venue
+    gate profile: 'blue' (hue band) everywhere, except venues whose sunset
+    makes the second faction read near-black (citybattle: blue OR dark)."""
     reasons = []
     if not pair_stats["motion_ok"]:
         reasons.append(f"no motion (moving_frac {pair_stats['moving_frac']:.5f}) — battle not live in frame")
     if not pair_stats["red_ok"]:
-        reasons.append(f"RED movers not in frame (frac of moving {pair_stats['red_frac_of_moving']:.3f} < 0.03)")
-    if not pair_stats["blue_ok"]:
-        reasons.append(f"BLUE movers not in frame (frac of moving {pair_stats['blue_frac_of_moving']:.3f} < 0.03)")
+        reasons.append(f"RED movers not in frame (frac of moving {pair_stats['red_frac_of_moving']:.3f} < 0.012)")
+    profile = VENUES.get(venue, {}).get("gate", {})
+    if profile.get("faction_b") == "blue_or_dark":
+        dark = pair_stats.get("dark_frac_of_moving", 0.0)
+        if not (pair_stats["blue_ok"] or dark >= profile.get("dark_min", 0.08)):
+            reasons.append(f"BLUE/dark movers not in frame (blue {pair_stats['blue_frac_of_moving']:.3f}, dark {dark:.3f} < {profile.get('dark_min', 0.08)})")
+    elif not pair_stats["blue_ok"]:
+        reasons.append(f"BLUE movers not in frame (frac of moving {pair_stats['blue_frac_of_moving']:.3f} < 0.012)")
     if not (static_stats["blood_ok"] or blood_spots_in_frustum >= 3):
         reasons.append(f"no blood evidence (static frac {static_stats['blood_frac']:.5f}, geo {blood_spots_in_frustum})")
     if centroid_angle_deg > CENTER_MAX_ANGLE_DEG:

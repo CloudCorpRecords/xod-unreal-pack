@@ -87,6 +87,10 @@ orange = frame_with([(200, 120, 320, 260, (205, 125, 45))])  # sunlit dev-block 
 st2 = D.frame_census(orange)
 check("sunlit orange does NOT trip the red band", not st2["red_ok"], str(st2))
 
+washed = frame_with([(200, 120, 320, 260, (115, 120, 132))])  # distant BLUE in sunset (v1.1 band)
+stw = D.frame_census(washed)
+check("washed-out distant BLUE trips the v1.1 blue band", stw["blue_ok"], str(stw))
+
 empty = frame_with([])
 st3 = D.frame_census(empty)
 check("empty frame fails all bands", not (st3["red_ok"] or st3["blue_ok"] or st3["blood_ok"]))
@@ -124,6 +128,14 @@ check("pair census: RED movers found over a static orange facade", ps["red_ok"],
 check("pair census: BLUE movers found", ps["blue_ok"], str(ps))
 ps_static = D.frame_pair_census(fa, fa)
 check("pair census: identical frames = no motion", not ps_static["motion_ok"])
+
+pair_dark = {"motion_ok": True, "red_ok": True, "blue_ok": False,
+             "moving_frac": 0.01, "red_frac_of_moving": 0.30,
+             "blue_frac_of_moving": 0.009, "dark_frac_of_moving": 0.267}
+v5 = D.gate_verdict(pair_dark, st, 5.0, 0, venue="citybattle")
+check("citybattle gate accepts dark movers as faction B (measured sunset model)", v5["go"], str(v5))
+v6 = D.gate_verdict(pair_dark, st, 5.0, 0, venue="smallcity")
+check("smallcity gate still requires the blue hue band", not v6["go"])
 
 print()
 if FAILS:
