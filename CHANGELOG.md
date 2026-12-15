@@ -5,6 +5,17 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.2.5] — 2026-12-15
+
+Pass 31 registry sync: five new entries (registry only — no code changes).
+
+### Registry — L88–L92 (PROVEN, Pass 31)
+- **L88** — the L87 workaround, proven: respell BP_AI Fire's GUI `(select)` as two if-branched SpawnActorFromClass calls with fixed material literals; the statement list then edits cleanly (impact FX landed on the next Write).
+- **L89** — vehicle paint MIs are identified by mesh slot NAME (`veh_carPaint`), never by MI index pattern or parent reads (both mislead through this binding); paint via the full `set/get_material_instance_vector_parameter_value` names.
+- **L90** — HLOD commandlet vs the live editor: close the editor first (SavePackage fatal otherwise); judge the build by the `Built N HLOD actors` log line, not the wrapper exit code; a detached builder survives its SSH wrapper dying.
+- **L91** — editor viewport camera setter takes (location, rotation, key) — key last; floating Slate windows (Message Log) close via a ctypes click in the interactive session.
+- **L92** — Small_City's CARS TemplateActors never enter the PIE game world (editor-only presence, censused); WP streaming in PIE follows the player pawn, not a teleported camera rig.
+
 ## [0.2.4] — 2026-12-15
 
 Pass 30 registry sync: one new entry (registry only — no code changes).
