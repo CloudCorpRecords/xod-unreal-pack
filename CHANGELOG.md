@@ -5,6 +5,32 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.1.5] — 2026-12-14
+
+Registry sync (Pass 23): mirror upstream **L64–L67** (115 → 119 entries,
+117 PROVEN / 1 DESIGNED / 1 SUPERSEDED, no duplicate ids). No tool contracts
+changed; no tool graduations this sync.
+
+### Registry sync (Pass 23)
+- **L64 (PROVEN):** per-faction patrol residency over the kit's global point
+  pool — a pawn-side zone guard on the TreeWorld pawn child class re-picks
+  in-span targets (RED 85.6% / BLUE 91.1% own-turf residency, 0% enemy turf
+  over 300 s of organic PIE).
+- **L65 (PROVEN):** backup/distress calls — blackboard director actor +
+  pawn brains (0.5 s poll, 1.5–3.0 s distress beat, 90 m radius, p=0.65,
+  cap 3). The caller-only validation rule: v1 let any nearby ally
+  validate/cancel, which cancelled 24/24 organic calls; the caller alone
+  validates at beat end. Proven distribution: 2/13 calls dispatched,
+  staggered arrivals, most calls die with the caller — by design.
+- **L66 (PROVEN):** the kit's ZOMBIE faction is a real third faction —
+  RED/BLUE perceive and kill zombies on sight (21/21 in 300 s); usable as a
+  chaos seed, not a turf holder.
+- **L67 (PROVEN, as limits):** MRQ against the migrated Small_City level
+  destabilizes the editor and the plaza cell doesn't render from above;
+  carries the proven editor recovery recipe (kill → Autosaves aside →
+  visible TreeUEAgent relaunch → verify exactly one editor) and the rule:
+  no Small_City MRQ until the WP cell-loading regression is diagnosed.
+
 ## [0.1.4] — 2026-12-14
 
 Registry sync (Passes 22–23): mirror upstream **L51–L63** (102 → 115 entries,
