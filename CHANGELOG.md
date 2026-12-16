@@ -5,6 +5,47 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.5.0] — 2026-12-16
+
+Pass 38 sync: two new helper modules + four registry entries. New tool
+code, hence MINOR.
+
+### Tools — helpers/treebridge_helpers/placement.py + snapshot.py
+- **placement_guard** (L120) — placement pre-flight: ceiling, containment,
+  ground truth, nav escape, clearance; profiles for spawner/pawn/
+  playerstart/car/generic + aircraft (ka52, jet). Live census in two
+  levels; caught a −35° helicopter, a +25° helicopter, and a jet parked
+  inside a 40 m building; all fixed and re-guarded to PASS in-pass.
+- **photo_proof** (L121) — looked-at frames from trace-validated,
+  sun-ordered vantages via the real editor viewport.
+- **world_snapshot** (L122) — one-call level census at step boundaries;
+  PIE-only numbers named, never faked.
+- **placement_diff** (L123) — checkpoint diffs against save-reverts.
+
+### Registry — L120–L123 (Pass 38)
+See registry entries for the full records.
+
+## [0.4.5] — 2026-12-16
+
+Pass 37 sync: four new registry entries. Registry/knowledge only —
+no tool code changes, hence PATCH.
+
+### Registry — L116–L119 (Pass 37)
+- **L116 (PROVEN, closes L113)** — the runaway-loop culprit was a null
+  GetAllActorsOfClass class literal in the Director's census (plus the
+  same disease in two orphan witness graphs), not census volume.
+  Compile-status audits after every DSL write; empty broken orphans.
+- **L117 (PROVEN)** — Small_City camera airspace: only the E-W street
+  bands and the plaza are open air; blocks are solid with interior
+  shells; the VT-black plaza block caps elevated plaza shots.
+- **L118 (PROVEN as a route)** — Razer step-file transfers: chunked
+  up.b64 + decode/fire from direct SSH; `ssh -n` in chunk loops
+  (payloads truncating at 4,500 bytes otherwise); the vanishing-.py
+  gremlin itself stays OPEN.
+- **L119 (PROVEN)** — MRQ in Small_City can tail-hang a few frames
+  short; 240 s stall-break, frames on disk are the deliverable; job
+  ranges are end-exclusive in file numbers.
+
 ## [0.4.4] — 2026-12-15
 
 Pass 36 sync: eight new registry entries. Registry/knowledge only —
