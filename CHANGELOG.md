@@ -5,6 +5,29 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.4.2] — 2026-12-15
+
+Pass 35 sync: five new registry entries. Registry/knowledge only —
+no tool code changes, hence PATCH.
+
+### Registry — L101–L105 (Pass 35)
+- **L101 (PROVEN)** — WP editor cell loading works via
+  `load_actors([guid])`; the pass-24 "load_actors fails" verdict was a
+  call-signature error (corrects L68's belief).
+- **L102 (PROVEN)** — WP save hazard: GUID-loaded actors need
+  `modify()` before save_dirty_packages persists their edits, and
+  saves from partially-loaded editor states can revert unloaded
+  actors' packages. PIE-verify spawn edits in the same run.
+- **L103 (PROVEN)** — spawn-hygiene audit method: top-trace ground +
+  nav path to an outdoor anchor; partial paths do not convict (nav
+  seams), invalid paths do.
+- **L104 (PROVEN)** — car glass shells + missing base paint MIs:
+  M_TreeCarGlass master + 56 glass reparents; 9 of 10 missing base
+  paint MIs created (completes the L100 family).
+- **L105 (PROVEN)** — clean game-viewport capture during PIE: close
+  the Message Log floater before AND after StartPIE, verify by window
+  enumeration, desktop-capture the viewport.
+
 ## [0.4.1] — 2026-12-15
 
 Pass 34 (second sync): one new registry entry. Registry/knowledge only —
