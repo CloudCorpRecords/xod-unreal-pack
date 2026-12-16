@@ -1196,3 +1196,58 @@ A wall you know about is a tool: it tells the next agent where not to spend an h
 - **Invoke / rule:** in the interactive-session step: WM_CLOSE the Message Log floater (before AND after StartPIE); force foreground by AttachThreadInput(current, foregroundThread + targetThread) -> ShowWindow/BringWindowToTop/SetForegroundWindow -> detach, and VERIFY with GetForegroundWindow's title; capture with `ImageGrab.grab(all_screens=True)` and crop the editor's region from the virtual-desktop frame. A foreground claim without the GetForegroundWindow read-back is not evidence.
 - **Proof:** Pass 35 item 5: after the fix, three consecutive captures show the actual PIE game view (HUD, vignette, battle) — proof/world-pass35/battle_hud_frame.png.
 - **Status:** PROVEN (Pass 35, 2026-12-15).
+
+### L108. Duplicating (or childing) a Blueprint breaks SCS component construction — rebuild as a factory child of the healthy parent (Pass 36)
+- **Type:** diagnosis + construction rule
+- **Problem it kills:** `duplicate_asset` on BP_AI_TW (and childing from it) produced classes whose instances spawn with NO SCS components (no Gun, no Box, no mesh subobjects) even though the SCS nodes exist in the asset and `add_component_to_blueprint` reports "already exists." The broken BP_Police (duplicate) and BP_PoliceSpawner (duplicate) both failed this way — spawners with no Box can never spawn; pawns with no Gun can never fight. BP_AI_TW's own instances are healthy; its generated class does not pass SCS inheritance to copies/children in this project.
+- **Invoke / rule:** when a class must be derived, use BlueprintFactory with parent = the healthy KIT parent (BP_AI), verify the parent via generated_class().get_super_struct(), then port the child's graphs via DSL and its vars via TreeBridgeLibrary.add_variable_to_blueprint. Verify by EDITOR-SPAWNING an instance and reading its component list + a component property — never trust the asset's SCS view.
+- **Proof:** Pass 36: BP_Police rebuilt as factory child of BP_AI — editor-spawn shows Gun/FlashPoint/Billboard/GetFactionText/PhysicalAnimation all present, MI_AI_Police on the mesh, Faction POLICE. The duplicated original showed only a billboard.
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L109. Reparenting a Blueprint renames its own members with _0 suffixes and nulls class literals (Pass 36)
+- **Type:** hazard rule
+- **Problem it kills:** `BlueprintEditorLibrary.reparent_blueprint(BP_PoliceSpawner -> BP_Spawner_C)` cured the L108 construction disease on the placed instances (Box property resolves after a level reload) BUT silently (a) renamed the class's own vars/components Faction->Faction_0, Min->Min_0, Max->Max_0, Box->Box_0 (instance data migrates to the _0 members; the inherited members show parent defaults), and (b) reset the Spawn Wave's SpawnActorFromClass class literal to null — the spawner silently stopped spawning again.
+- **Invoke / rule:** after ANY reparent, re-read the full DSL and the placed instances' _0 members; restore class literals; verify instance component construction after a LEVEL RELOAD (placed instances keep their serialized component sets until reconstructed).
+- **Proof:** Pass 36: post-reparent DSL showed `SpawnActorFromClass null` + `self.Box_0`/`self.Faction_0`; literal restored via per-graph DSL write and read back; placed posts report has_box true and Faction_0=POLICE/Min_0=2/Max_0=2.
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L110. DSL-write class literals degrade to null when the target class can't load at write time (Pass 36)
+- **Type:** hazard rule (extends the L87/L88 DSL notes)
+- **Problem it kills:** a GetAllActorsOfClass / SpawnActorFromClass class literal written while the referenced Blueprint class was in a broken/rebuilding state compiled to a null class argument with NO error — the graph "worked" (compiled, saved, read back as valid DSL) and silently did nothing at runtime. Cost a full proof cycle to find.
+- **Invoke / rule:** after any DSL write containing a class literal, read the graph back and grep the literal; after any rebuild of a referenced class, re-audit every graph that references it. A census call returning 0 for a class that demonstrably exists is a null-literal smell, not an absence.
+- **Proof:** Pass 36: TW Crime Witness census compiled to GetAllActorsOfClass(null) while BP_Police was the broken duplicate; restoring the literal after the BP_Police rebuild made the gate live (read-backs clean both times — the DSL text is the only witness).
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L111. Whole-asset DSL writes fail on `(select)` nodes — write per-graph payloads; cross-object member access forms (Pass 36)
+- **Type:** DSL authoring rule
+- **Problem it kills:** a whole-asset DSL write containing a `(select ...)` form fails the entire write ("write_graphs: false") even when every other graph is valid; the same select INSIDE a single-graph payload writes fine. Also: cross-object property access in this DSL is `(set `Owner.Member` obj val)` / (`Owner.Member` obj) with the FULL asset path as Owner — `self.Member` forms and bare member names do not cross objects.
+- **Invoke / rule:** build UCS/select changes as one-graph payloads (extract the graph span with a paren balancer, edit, write alone, read back). Timers that reference a delegate event require the event graph to EXIST first — write event graphs before the BeginPlay that binds them, or the write fails with "Event not found."
+- **Proof:** Pass 36: BP_AI UCS select respelled as if-branches via three per-graph writes (all read back); PD Damage Pass + PD Poll timers landed only after their event graphs were written first.
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L112. UserDefinedEnumToolset adds enum values without the desktop; Slate enum editors reject synthetic clicks (Pass 36)
+- **Type:** tooling route
+- **Problem it kills:** adding GREEN/GOLD/POLICE to EnumFaction via the desktop enum editor (L99 text entry) failed — synthetic clicks defocus the row but never activate the inline editor, and UIA exposes zero descendants of the Slate window. The MCP surface has the purpose-built route: EditorToolset.UserDefinedEnumToolset (add enumerators by display name; the internal names stay NewEnumeratorN — DSL compares against the internal names, CDO defaults are set from a live instance's enum value, e.g. `type(val).POLICE` read off a spawner actor).
+- **Invoke / rule:** enum changes go through UserDefinedEnumToolset; enum-typed CDO defaults go through the live-instance value route (toolset call_static_function does not run from editor Python in this build).
+- **Proof:** Pass 36: NewEnumerator4/5/6 = GREEN/GOLD/POLICE read back on the enum; BP_Police CDO Faction = POLICE via the live-instance route, verified on an editor-spawned instance.
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L113. Census sweeps on a Director tick blow the Blueprint runaway-loop budget — slice the work (Pass 36)
+- **Type:** performance rule
+- **Problem it kills:** a per-second Director pass doing two full GetAllActorsOfClass census loops per pawn (O(n^2) at 230 pawns) trips UE's "Infinite loop detected" runaway protection (attributed to whatever trivial graph is executing — AI_Controller.GetFaction) and PIE auto-tears-down within ~1-2 minutes. Sessions died identically three times before the pattern was named.
+- **Invoke / rule:** any periodic census over the pawn population is SLICED: a rotating slice index processes ~40 pawns per run (full coverage every ~6 s at 230 pawns); per-victim inner searches run only on state changes (HP drop / death), never per tick per pawn. When PIE dies young with a runaway error naming a getter, suspect the heaviest periodic graph, not the named one.
+- **Proof:** Pass 36: PD Damage Pass rewritten sliced (PD_Slice/PD_Idx, 40/run) after three teardown sessions — proof11 STILL died the same way, so slicing did NOT cure it; the runaway's attribution moves between trivial AI_Controller graphs (GetFaction, Outputs) and the true culprit is unbisected. The sliced rewrite ALSO carried a compile error (GetAllActorsOfClass Out Actors array pin vs ForEach Target Array type) that DSL read-back alone did not reveal.
+- **Status:** OPEN (Pass 36, 2026-12-15). Two standing rules fall out of the failure: (1) a DSL write is not a compile — verify every written graph's compile status in the log/asset after writing; (2) bisect runaway teardowns by disabling the newest periodic graphs one at a time in a fresh session before theorizing.
+
+### L114. TreeBridgeLibrary.add_variable_to_blueprint: the real verb-1 route and its limits (Pass 36)
+- **Type:** tooling note
+- **Problem it kills:** pass-36 time was burned rediscovering how to add Blueprint variables: the route is `unreal.TreeBridgeLibrary.add_variable_to_blueprint(bp, name, type)` from editor Python (int/float/bool/string/vector/rotator verified read-backs). Two limits: (a) type 'object_ref' is REJECTED ("unsupported VarType") — object references cannot be added this way; design around it (locals via bind, or infer the object inside the consuming loop). (b) `set_editor_property` cannot write TreeBridge-added vars on game instances ("cannot be edited on instances") — staged test state must be organic or set through method calls (teleports work).
+- **Proof:** Pass 36: 24 vars added across BP_AI_TW/BP_Police/BP_PoliceDirector with verified=true read-backs; PD_Att object_ref rejected; TW_WantedLevel instance-write rejected in PIE.
+- **Status:** PROVEN (Pass 36, 2026-12-15).
+
+### L115. The kit's TakeDamage interface carries no attacker — crime attribution must be inferred (Pass 36)
+- **Type:** design fact
+- **Problem it kills:** victim-side crime filing is impossible as designed: the kit's damage interface delivers (Damage, Bone) only, and taking damage does NOT set the victim's Enemy. A "witness" graph on the victim can never name its attacker. Pass 36's first design (victim-side TW Crime Witness) was inert for exactly this reason.
+- **Invoke / rule:** attribute centrally: a Director pass watches HP deltas per pawn; the attacker is inferred as the pawn whose Enemy == victim, alive, same-faction rules applied, within the report radius. Deaths file once via a DeathFiled flag. Hero-as-attacker is NOT covered by this inference (Hero2 has no Enemy var) — it needs a Fire-hook on the hero, named follow-on.
+- **Proof:** Pass 36: PD Damage Pass on BP_PoliceDirector (written + read back; +6 damage / +35 death, 60 m / 40 m gates, 2 s filing throttle).
+- **Status:** PROVEN as a design constraint (Pass 36, 2026-12-15); the pass's own runtime verdict rides with L113's proof.

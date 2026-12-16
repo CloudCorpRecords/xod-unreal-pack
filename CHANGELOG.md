@@ -5,6 +5,35 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.4.4] — 2026-12-15
+
+Pass 36 sync: eight new registry entries. Registry/knowledge only —
+no tool code changes, hence PATCH.
+
+### Registry — L108–L115 (Pass 36)
+- **L108 (PROVEN)** — duplicating/childing a Blueprint breaks SCS
+  component construction; rebuild as a factory child of the healthy
+  kit parent and port graphs via DSL.
+- **L109 (PROVEN)** — reparenting renames own members with _0
+  suffixes and nulls class literals; re-audit DSL + instances after.
+- **L110 (PROVEN)** — DSL-write class literals degrade to null when
+  the target class can't load at write time; read back and grep.
+- **L111 (PROVEN)** — whole-asset DSL writes fail on `(select)`
+  nodes; per-graph payloads; cross-object member access forms;
+  delegate events must exist before timers bind them.
+- **L112 (PROVEN)** — UserDefinedEnumToolset adds enum values;
+  Slate enum editors reject synthetic clicks; enum CDO defaults via
+  the live-instance value route.
+- **L113 (OPEN)** — census sweeps vs the Blueprint runaway-loop
+  budget: slicing did NOT cure the pass-36 teardowns; a DSL write is
+  not a compile (verify compile status); bisect by disabling the
+  newest periodic graphs.
+- **L114 (PROVEN)** — TreeBridgeLibrary.add_variable_to_blueprint
+  is the verb-1 route; 'object_ref' rejected; TreeBridge vars can't
+  be set on game instances.
+- **L115 (PROVEN)** — the kit's TakeDamage interface carries no
+  attacker; crime attribution is inferred centrally (Enemy==victim).
+
 ## [0.4.3] — 2026-12-15
 
 Pass 35 (second sync): one new registry entry. Registry/knowledge
