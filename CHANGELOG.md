@@ -5,6 +5,17 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.4.3] — 2026-12-15
+
+Pass 35 (second sync): one new registry entry. Registry/knowledge
+only — no tool code changes, hence PATCH.
+
+### Registry — L107 (Pass 35)
+- **L107 (PROVEN)** — desktop capture on a multi-display machine:
+  AttachThreadInput foreground (verified by GetForegroundWindow),
+  all-screens grab, Message Log floater closed before and after
+  StartPIE.
+
 ## [0.4.2] — 2026-12-15
 
 Pass 35 sync: five new registry entries. Registry/knowledge only —
