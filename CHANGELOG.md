@@ -5,6 +5,26 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.5.3] — 2026-12-16
+
+Pass 41 registry sync — four new entries, no new tool code (the L129
+helper fix itself shipped in 0.5.2).
+
+### Registry — L129–L132 (Pass 41)
+- L129: placement_guard / world_snapshot non-WP tolerance, proven on
+  Lvl_CDMX_Test (standalone record for the 0.5.2 fix).
+- L130: placement_diff bounds-center decomposition — a bounds center is
+  location + constant mesh offset, never a transform; decompose before
+  claiming a move (P33_Jet drift verdict).
+- L131: dangling-MI recovery recipe — true parents from the donor
+  originals' strings, restore the missing master .uassets by file copy,
+  reparent with a parameter-signature diff as the no-loss proof
+  (106 MIs healed, 0 dangling).
+- L132: BP_PlayerCharacter match-state bind guard (IsValid wrap) plus
+  the PIE session mechanics banked with it (CaptureEditorImage's
+  no-image-block failure during big-level PIE, StopPIE tool over
+  editor_request_end_play, death-screen slow-task gate).
+
 ## [0.5.2] — 2026-12-16
 
 First public GitHub release. Registry/knowledge sync plus one helper fix —
