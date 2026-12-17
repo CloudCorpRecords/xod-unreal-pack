@@ -5,6 +5,25 @@ semver at pack level (rules: docs/ITERATION-PROTOCOL.md). Consumers diff the
 track via VERSION + registry/registry.json + this file (contract:
 docs/XOD-INTEGRATION.md).
 
+## [0.5.2] — 2026-12-16
+
+First public GitHub release. Registry/knowledge sync plus one helper fix —
+no new tool code beyond the fix below.
+
+### Registry — L124–L128 (Passes 39–40)
+- L124: slow-task gate note. L125: world_import pipeline (external-world
+  import route, CDMX proof case). L126: cross-project combination recipe
+  (plugin parity, per-project MCP port, migrate-crash verification).
+  L127: config parity heal (missing ini enums). L128: CDMX first-slice
+  import shape, placement_guard non-WP crash, widget-driven kit deploy.
+- `registry/registry.json` regenerated from the markdown source of truth
+  (it had lagged at L123); now 180 entries, 176 PROVEN.
+
+### Fix — placement_guard / world_snapshot on non-World-Partition levels
+- L128 documented the crash: `get_actor_descs()` returns None on non-WP
+  levels. `placement.py` and `snapshot.py` now tolerate None and fall back
+  to the loaded-actor census with the same output shape.
+
 ## [0.5.0] — 2026-12-16
 
 Pass 38 sync: two new helper modules + four registry entries. New tool

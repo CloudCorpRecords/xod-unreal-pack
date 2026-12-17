@@ -10,7 +10,7 @@ hours.
 Born on the TreeWorld proving ground (UE 5.9), where every single piece
 exists because something real broke first. The full evidence — captures,
 read-backs, measurements — lives in the registry: `registry/TOOLS-REGISTRY.md`
-(72 entries at v0.1.1). If it isn't in the registry, it doesn't ship.
+(180 entries at v0.5.2). If it isn't in the registry, it doesn't ship.
 
 ## Why this exists
 

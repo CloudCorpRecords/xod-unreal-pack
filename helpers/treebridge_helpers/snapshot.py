@@ -30,14 +30,32 @@ try:
     out["level"] = w.get_path_name() if w else None
 except Exception:
     pass
-for d in list(lib.get_actor_descs()):
-    lbl = str(d.get_editor_property('label'))
-    path = str(d.get_editor_property('actor_path'))
-    b = d.get_editor_property('bounds')
-    out["actors"][lbl] = {"cls": path.split(':')[-1].rsplit('_UAID', 1)[0],
-                          "bc": [round((b.min.x+b.max.x)/2, 1), round((b.min.y+b.max.y)/2, 1), round((b.min.z+b.max.z)/2, 1)],
-                          "bmin": [round(b.min.x,1), round(b.min.y,1), round(b.min.z,1)],
-                          "bmax": [round(b.max.x,1), round(b.max.y,1), round(b.max.z,1)]}
+_raw_descs = None
+try:
+    _raw_descs = lib.get_actor_descs()
+except Exception:
+    _raw_descs = None
+if _raw_descs is not None:
+    for d in list(_raw_descs):
+        lbl = str(d.get_editor_property('label'))
+        path = str(d.get_editor_property('actor_path'))
+        b = d.get_editor_property('bounds')
+        out["actors"][lbl] = {"cls": path.split(':')[-1].rsplit('_UAID', 1)[0],
+                              "bc": [round((b.min.x+b.max.x)/2, 1), round((b.min.y+b.max.y)/2, 1), round((b.min.z+b.max.z)/2, 1)],
+                              "bmin": [round(b.min.x,1), round(b.min.y,1), round(b.min.z,1)],
+                              "bmax": [round(b.max.x,1), round(b.max.y,1), round(b.max.z,1)]}
+else:
+    # Non-World-Partition level (pass 41 / L128 fix): no desc census exists;
+    # fall back to the loaded-actor census with the same output shape.
+    out["non_wp_fallback"] = True
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    for a in eas.get_all_level_actors():
+        lbl = a.get_actor_label()
+        org, ext = a.get_actor_bounds(False)
+        out["actors"][lbl] = {"cls": a.get_class().get_path_name().split(':')[-1].rsplit('_UAID', 1)[0],
+                              "bc": [round(org.x, 1), round(org.y, 1), round(org.z, 1)],
+                              "bmin": [round(org.x-ext.x,1), round(org.y-ext.y,1), round(org.z-ext.z,1)],
+                              "bmax": [round(org.x+ext.x,1), round(org.y+ext.y,1), round(org.z+ext.z,1)]}
 json.dumps(out)
 '''
 

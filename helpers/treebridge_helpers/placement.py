@@ -49,9 +49,17 @@ try:
     w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     lib = unreal.WorldPartitionBlueprintLibrary
+    # Non-WP levels: get_actor_descs() returns None (pass 41 / L128 fix) —
+    # tolerate it and let the loaded-actor census below be the route.
+    _raw_descs = None
+    try:
+        _raw_descs = lib.get_actor_descs()
+    except Exception:
+        _raw_descs = None
+    DESCS = list(_raw_descs) if _raw_descs is not None else []
     actor = None
     desc_class = ""
-    for d in list(lib.get_actor_descs()):
+    for d in DESCS:
         if str(d.get_editor_property('label')) == LABEL:
             desc_class = str(d.get_editor_property('actor_path'))
             break
@@ -59,9 +67,9 @@ try:
         if a.get_actor_label() == LABEL:
             actor = a
             break
-    if actor is None and lib is not None:
+    if actor is None and DESCS:
         target = None
-        for d in list(lib.get_actor_descs()):
+        for d in DESCS:
             if str(d.get_editor_property('label')) == LABEL:
                 target = d
                 break
@@ -319,7 +327,12 @@ try:
             break
     if subj is None:
         target = None
-        for d in list(lib.get_actor_descs()):
+        _raw = None
+        try:
+            _raw = lib.get_actor_descs()
+        except Exception:
+            _raw = None
+        for d in (list(_raw) if _raw is not None else []):
             if str(d.get_editor_property('label')) == LABEL:
                 target = d
                 break
